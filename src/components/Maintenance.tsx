@@ -1,35 +1,35 @@
-import { useState } from 'react';
-import type { MaintenanceRecord } from '../types';
-import { dataStore } from '../store/DataStore';
-import { generateId, formatCurrency, formatDate } from '../utils';
+import { useState, useEffect, useCallback } from 'react';
+import type { MaintenanceRecord, Driver } from '../types';
+import { fetchDrivers, fetchMaintenance, addMaintenance, deleteMaintenance as deleteMaintenanceDoc } from '../store/FirebaseStore';
+import { formatCurrency, formatDate } from '../utils';
 
 interface MaintenanceProps {
   showNotification: (message: string, type?: 'success' | 'error') => void;
 }
 
 export function Maintenance({ showNotification }: MaintenanceProps) {
-  const [records, setRecords] = useState<MaintenanceRecord[]>(dataStore.maintenance);
+  const [records, setRecords] = useState<MaintenanceRecord[]>([]);
+  const [drivers, setDrivers] = useState<Driver[]>([]);
   const [showDialog, setShowDialog] = useState(false);
-  const drivers = dataStore.drivers.filter(d => d.isActive);
 
-  const [formData, setFormData] = useState({
-    taxiId: '',
-    type: 'Brake Pads',
-    cost: 0,
-    date: new Date().toISOString().split('T')[0],
-    notes: '',
-  });
+  const [formData, setFormData] = useState({ taxiId: '', type: 'Brake Pads', cost: 0, date: new Date().toISOString().split('T')[0], notes: '' });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const loadData = useCallback(async () => {
+    const [r, d] = await Promise.all([fetchMaintenance(), fetchDrivers()]);
+    setRecords(r);
+    setDrivers(d);
+  }, []);
+
+  useEffect(() => { loadData(); }, [loadData]);
+
+  const activeDrivers = drivers.filter(d => d.isActive);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const driver = drivers.find(d => d.id === formData.taxiId);
-    if (!driver) {
-      showNotification('Please select a taxi', 'error');
-      return;
-    }
+    const driver = activeDrivers.find(d => d.id === formData.taxiId);
+    if (!driver) { showNotification('Please select a taxi', 'error'); return; }
 
-    const newRecord: MaintenanceRecord = {
-      id: generateId(),
+    await addMaintenance({
       taxiId: driver.id,
       taxiNumber: driver.taxiNumber,
       type: formData.type,
@@ -37,25 +37,21 @@ export function Maintenance({ showNotification }: MaintenanceProps) {
       date: formData.date,
       notes: formData.notes,
       createdAt: new Date().toISOString(),
-    };
+    });
 
-    const updated = [...records, newRecord];
-    dataStore.maintenance = updated;
-    setRecords(updated);
+    await loadData();
     setShowDialog(false);
     setFormData({ taxiId: '', type: 'Brake Pads', cost: 0, date: new Date().toISOString().split('T')[0], notes: '' });
     showNotification('Maintenance record added successfully!');
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     if (!confirm('Are you sure you want to delete this maintenance record?')) return;
-    const updated = records.filter(r => r.id !== id);
-    dataStore.maintenance = updated;
-    setRecords(updated);
+    await deleteMaintenanceDoc(id);
+    await loadData();
     showNotification('Maintenance record deleted successfully!');
   };
 
-  // Group by month
   const grouped: Record<string, MaintenanceRecord[]> = {};
   records.forEach(m => {
     const date = new Date(m.date);
@@ -63,7 +59,6 @@ export function Maintenance({ showNotification }: MaintenanceProps) {
     if (!grouped[monthKey]) grouped[monthKey] = [];
     grouped[monthKey].push(m);
   });
-
   const sortedMonths = Object.keys(grouped).sort().reverse();
 
   return (
@@ -86,7 +81,6 @@ export function Maintenance({ showNotification }: MaintenanceProps) {
           const monthTotal = items.reduce((sum, item) => sum + item.cost, 0);
           const [year, month] = monthKey.split('-');
           const monthName = new Date(parseInt(year), parseInt(month) - 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-
           return (
             <div key={monthKey} className="card maintenance-group">
               <h3>{monthName}</h3>
@@ -119,9 +113,7 @@ export function Maintenance({ showNotification }: MaintenanceProps) {
                 <label>Taxi</label>
                 <select required value={formData.taxiId} onChange={e => setFormData({...formData, taxiId: e.target.value})}>
                   <option value="">Select Taxi</option>
-                  {drivers.map(d => (
-                    <option key={d.id} value={d.id}>{d.taxiNumber} - {d.name}</option>
-                  ))}
+                  {activeDrivers.map(d => <option key={d.id} value={d.id}>{d.taxiNumber} - {d.name}</option>)}
                 </select>
               </div>
               <div className="form-group">

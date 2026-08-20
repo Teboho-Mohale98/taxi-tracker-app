@@ -1,15 +1,15 @@
-import { useState } from 'react';
-import type { DailyEntry } from '../types';
-import { dataStore } from '../store/DataStore';
-import { generateId, formatCurrency, formatDate } from '../utils';
+import { useState, useEffect, useCallback } from 'react';
+import type { DailyEntry, Driver } from '../types';
+import { fetchDrivers, fetchEntries, addEntry, deleteEntry } from '../store/FirebaseStore';
+import { formatCurrency, formatDate } from '../utils';
 
 interface DailyEntriesProps {
   showNotification: (message: string, type?: 'success' | 'error') => void;
 }
 
 export function DailyEntries({ showNotification }: DailyEntriesProps) {
-  const [entries, setEntries] = useState<DailyEntry[]>(dataStore.dailyEntries);
-  const drivers = dataStore.drivers.filter(d => d.isActive);
+  const [drivers, setDrivers] = useState<Driver[]>([]);
+  const [entries, setEntries] = useState<DailyEntry[]>([]);
 
   const [formData, setFormData] = useState({
     driverId: '',
@@ -21,18 +21,23 @@ export function DailyEntries({ showNotification }: DailyEntriesProps) {
     notes: '',
   });
 
+  const loadData = useCallback(async () => {
+    const [d, e] = await Promise.all([fetchDrivers(), fetchEntries()]);
+    setDrivers(d);
+    setEntries(e);
+  }, []);
+
+  useEffect(() => { loadData(); }, [loadData]);
+
+  const activeDrivers = drivers.filter(d => d.isActive);
   const netProfit = formData.amountMade - formData.fuelCost;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const driver = drivers.find(d => d.id === formData.driverId);
-    if (!driver) {
-      showNotification('Please select a driver', 'error');
-      return;
-    }
+    const driver = activeDrivers.find(d => d.id === formData.driverId);
+    if (!driver) { showNotification('Please select a driver', 'error'); return; }
 
-    const newEntry: DailyEntry = {
-      id: generateId(),
+    await addEntry({
       driverId: driver.id,
       driverName: driver.name,
       taxiNumber: driver.taxiNumber,
@@ -43,34 +48,21 @@ export function DailyEntries({ showNotification }: DailyEntriesProps) {
       fuelType: formData.fuelType,
       notes: formData.notes,
       createdAt: new Date().toISOString(),
-    };
-
-    const updated = [...entries, newEntry];
-    dataStore.dailyEntries = updated;
-    setEntries(updated);
-    setFormData({
-      driverId: '',
-      date: new Date().toISOString().split('T')[0],
-      cashBrought: 0,
-      amountMade: 0,
-      fuelCost: 0,
-      fuelType: 'petrol',
-      notes: '',
     });
+
+    await loadData();
+    setFormData({ driverId: '', date: new Date().toISOString().split('T')[0], cashBrought: 0, amountMade: 0, fuelCost: 0, fuelType: 'petrol', notes: '' });
     showNotification('Entry added successfully!');
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     if (!confirm('Are you sure you want to delete this entry?')) return;
-    const updated = entries.filter(e => e.id !== id);
-    dataStore.dailyEntries = updated;
-    setEntries(updated);
+    await deleteEntry(id);
+    await loadData();
     showNotification('Entry deleted successfully!');
   };
 
-  const recentEntries = [...entries]
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-    .slice(0, 10);
+  const recentEntries = entries.slice(0, 10);
 
   return (
     <>
@@ -85,9 +77,7 @@ export function DailyEntries({ showNotification }: DailyEntriesProps) {
             <label>Driver</label>
             <select required value={formData.driverId} onChange={e => setFormData({...formData, driverId: e.target.value})}>
               <option value="">Select Driver</option>
-              {drivers.map(d => (
-                <option key={d.id} value={d.id}>{d.name} - {d.taxiNumber}</option>
-              ))}
+              {activeDrivers.map(d => <option key={d.id} value={d.id}>{d.name} - {d.taxiNumber}</option>)}
             </select>
           </div>
           <div className="form-group">
@@ -134,7 +124,7 @@ export function DailyEntries({ showNotification }: DailyEntriesProps) {
           </div>
         ) : (
           recentEntries.map(entry => {
-            const entryNetProfit = entry.amountMade - entry.fuelCost;
+            const entryNet = entry.amountMade - entry.fuelCost;
             return (
               <div key={entry.id} className="entry-item">
                 <div className="entry-info">
@@ -142,9 +132,7 @@ export function DailyEntries({ showNotification }: DailyEntriesProps) {
                   <div className="entry-details">Date: {formatDate(entry.date)}</div>
                   <div className="entry-details"><strong>Cash Brought In: {formatCurrency(entry.cashBrought)}</strong></div>
                   <div className="entry-details">Amount Made: {formatCurrency(entry.amountMade)} | Fuel: {formatCurrency(entry.fuelCost)} ({entry.fuelType})</div>
-                  <div className="entry-details" style={{ color: entryNetProfit >= 0 ? 'var(--success-color)' : 'var(--error-color)' }}>
-                    Net Profit: {formatCurrency(entryNetProfit)}
-                  </div>
+                  <div className="entry-details" style={{ color: entryNet >= 0 ? 'var(--success-color)' : 'var(--error-color)' }}>Net Profit: {formatCurrency(entryNet)}</div>
                   {entry.notes && <div className="entry-details">Notes: {entry.notes}</div>}
                 </div>
                 <div className="entry-actions">

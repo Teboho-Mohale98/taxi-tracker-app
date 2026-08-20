@@ -1,83 +1,67 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import type { Driver } from '../types';
-import { dataStore } from '../store/DataStore';
-import { generateId, isServiceDue, kmUntilService } from '../utils';
+import { fetchDrivers, addDriver, updateDriver, deleteDriver as deleteDriverDoc } from '../store/FirebaseStore';
+import { isServiceDue, kmUntilService } from '../utils';
 
 interface DriversProps {
   showNotification: (message: string, type?: 'success' | 'error') => void;
 }
 
 export function Drivers({ showNotification }: DriversProps) {
-  const [drivers, setDrivers] = useState<Driver[]>(dataStore.drivers);
+  const [drivers, setDrivers] = useState<Driver[]>([]);
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [editingDriver, setEditingDriver] = useState<Driver | null>(null);
 
-  const [formData, setFormData] = useState({
-    name: '',
-    taxiNumber: '',
-    totalKm: 0,
-    lastServiceKm: 0,
-  });
+  const [formData, setFormData] = useState({ name: '', taxiNumber: '', totalKm: 0, lastServiceKm: 0 });
+
+  const loadData = useCallback(async () => {
+    const data = await fetchDrivers();
+    setDrivers(data);
+  }, []);
+
+  useEffect(() => { loadData(); }, [loadData]);
 
   const activeDrivers = drivers.filter(d => d.isActive);
 
-  const handleAddDriver = (e: React.FormEvent) => {
+  const handleAddDriver = async (e: React.FormEvent) => {
     e.preventDefault();
-    const newDriver: Driver = {
-      id: generateId(),
-      ...formData,
-      isActive: true,
-      createdAt: new Date().toISOString(),
-    };
-    const updated = [...drivers, newDriver];
-    dataStore.drivers = updated;
-    setDrivers(updated);
+    await addDriver({ ...formData, isActive: true, createdAt: new Date().toISOString() });
+    await loadData();
     setShowAddDialog(false);
     setFormData({ name: '', taxiNumber: '', totalKm: 0, lastServiceKm: 0 });
     showNotification('Driver added successfully!');
   };
 
-  const handleEditDriver = (e: React.FormEvent) => {
+  const handleEditDriver = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingDriver) return;
-    const updated = drivers.map(d =>
-      d.id === editingDriver.id ? { ...d, ...formData } : d
-    );
-    dataStore.drivers = updated;
-    setDrivers(updated);
+    await updateDriver(editingDriver.id, formData);
+    await loadData();
     setShowEditDialog(false);
     setEditingDriver(null);
     showNotification('Driver updated successfully!');
   };
 
-  const handleDeleteDriver = (id: string) => {
+  const handleDeleteDriver = async (id: string) => {
     if (!confirm('Are you sure you want to delete this driver?')) return;
-    const updated = drivers.map(d =>
-      d.id === id ? { ...d, isActive: false } : d
-    );
-    dataStore.drivers = updated;
-    setDrivers(updated);
+    await deleteDriverDoc(id);
+    await loadData();
     showNotification('Driver deleted successfully!');
   };
 
-  const handleMarkServiced = (id: string) => {
-    const updated = drivers.map(d =>
-      d.id === id ? { ...d, lastServiceKm: d.totalKm } : d
-    );
-    dataStore.drivers = updated;
-    setDrivers(updated);
-    showNotification('Vehicle marked as serviced!');
+  const handleMarkServiced = async (id: string) => {
+    const driver = drivers.find(d => d.id === id);
+    if (driver) {
+      await updateDriver(id, { lastServiceKm: driver.totalKm });
+      await loadData();
+      showNotification('Vehicle marked as serviced!');
+    }
   };
 
   const openEditDialog = (driver: Driver) => {
     setEditingDriver(driver);
-    setFormData({
-      name: driver.name,
-      taxiNumber: driver.taxiNumber,
-      totalKm: driver.totalKm,
-      lastServiceKm: driver.lastServiceKm,
-    });
+    setFormData({ name: driver.name, taxiNumber: driver.taxiNumber, totalKm: driver.totalKm, lastServiceKm: driver.lastServiceKm });
     setShowEditDialog(true);
   };
 
@@ -98,7 +82,6 @@ export function Drivers({ showNotification }: DriversProps) {
           activeDrivers.map(driver => {
             const serviceDue = isServiceDue(driver.totalKm, driver.lastServiceKm);
             const kmLeft = kmUntilService(driver.totalKm, driver.lastServiceKm);
-
             return (
               <div key={driver.id} className="driver-card">
                 {serviceDue && <div className="service-badge">Service Due</div>}
@@ -112,11 +95,7 @@ export function Drivers({ showNotification }: DriversProps) {
                   </div>
                 </div>
                 <div className="driver-actions">
-                  {serviceDue && (
-                    <button className="mark-serviced-btn" onClick={() => handleMarkServiced(driver.id)}>
-                      Mark Serviced
-                    </button>
-                  )}
+                  {serviceDue && <button className="mark-serviced-btn" onClick={() => handleMarkServiced(driver.id)}>Mark Serviced</button>}
                   <button className="icon-btn" onClick={() => openEditDialog(driver)} title="Edit">✏️</button>
                   <button className="icon-btn" onClick={() => handleDeleteDriver(driver.id)} title="Delete">🗑️</button>
                 </div>

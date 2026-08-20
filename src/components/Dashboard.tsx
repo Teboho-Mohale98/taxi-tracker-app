@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Bar } from 'react-chartjs-2';
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend } from 'chart.js';
-import { dataStore } from '../store/DataStore';
+import type { Driver, DailyEntry, MaintenanceRecord } from '../types';
+import { fetchDrivers, fetchEntries, fetchMaintenance, updateDriver } from '../store/FirebaseStore';
 import { formatCurrency, getStartOfWeek, getEndOfWeek, isServiceDue } from '../utils';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend);
@@ -11,37 +12,46 @@ interface DashboardProps {
 }
 
 export function Dashboard({ showNotification }: DashboardProps) {
-  const [, forceUpdate] = useState(0);
+  const [drivers, setDrivers] = useState<Driver[]>([]);
+  const [entries, setEntries] = useState<DailyEntry[]>([]);
+  const [maintenance, setMaintenance] = useState<MaintenanceRecord[]>([]);
+
+  const loadData = useCallback(async () => {
+    const [d, e, m] = await Promise.all([fetchDrivers(), fetchEntries(), fetchMaintenance()]);
+    setDrivers(d);
+    setEntries(e);
+    setMaintenance(m);
+  }, []);
+
+  useEffect(() => { loadData(); }, [loadData]);
 
   const weekStart = getStartOfWeek(new Date());
   const weekEnd = getEndOfWeek(weekStart);
 
-  const activeDrivers = dataStore.drivers.filter(d => d.isActive);
+  const activeDrivers = drivers.filter(d => d.isActive);
   const serviceDueCount = activeDrivers.filter(d => isServiceDue(d.totalKm, d.lastServiceKm)).length;
 
-  const weekEntries = dataStore.dailyEntries.filter(e => {
-    const entryDate = new Date(e.date);
-    return entryDate >= weekStart && entryDate <= weekEnd;
+  const weekEntries = entries.filter(e => {
+    const d = new Date(e.date);
+    return d >= weekStart && d <= weekEnd;
   });
 
-  const weekMaintenance = dataStore.maintenance.filter(m => {
-    const maintenanceDate = new Date(m.date);
-    return maintenanceDate >= weekStart && maintenanceDate <= weekEnd;
+  const weekMaintenance = maintenance.filter(m => {
+    const d = new Date(m.date);
+    return d >= weekStart && d <= weekEnd;
   });
 
   const totalEarnings = weekEntries.reduce((sum, e) => sum + e.amountMade, 0);
   const totalFuel = weekEntries.reduce((sum, e) => sum + e.fuelCost, 0);
-  const totalMaintenance = weekMaintenance.reduce((sum, m) => sum + m.cost, 0);
-  const netProfit = totalEarnings - totalFuel - totalMaintenance;
+  const totalMaint = weekMaintenance.reduce((sum, m) => sum + m.cost, 0);
+  const netProfit = totalEarnings - totalFuel - totalMaint;
 
   const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const current = new Date(weekStart);
   const earnings = days.map(() => {
-    const dayEntries = dataStore.dailyEntries.filter(e => {
-      const entryDate = new Date(e.date);
-      return entryDate.toDateString() === current.toDateString();
-    });
-    const dayEarnings = dayEntries.reduce((sum, e) => sum + e.amountMade, 0);
+    const dayEarnings = entries
+      .filter(e => new Date(e.date).toDateString() === current.toDateString())
+      .reduce((sum, e) => sum + e.amountMade, 0);
     current.setDate(current.getDate() + 1);
     return dayEarnings;
   });
@@ -61,24 +71,17 @@ export function Dashboard({ showNotification }: DashboardProps) {
     responsive: true,
     maintainAspectRatio: true,
     plugins: { legend: { display: false } },
-    scales: {
-      y: {
-        beginAtZero: true,
-        ticks: { callback: (value: string | number) => `R${value}` },
-      },
-    },
+    scales: { y: { beginAtZero: true, ticks: { callback: (value: string | number) => `R${value}` } } },
   };
 
   const serviceDueDrivers = activeDrivers.filter(d => isServiceDue(d.totalKm, d.lastServiceKm));
 
-  const markAsServiced = (driverId: string) => {
-    const drivers = dataStore.drivers;
+  const handleMarkServiced = async (driverId: string) => {
     const driver = drivers.find(d => d.id === driverId);
     if (driver) {
-      driver.lastServiceKm = driver.totalKm;
-      dataStore.drivers = [...drivers];
-      forceUpdate(n => n + 1);
-      showNotification('Vehicle marked as serviced!', 'success');
+      await updateDriver(driverId, { lastServiceKm: driver.totalKm });
+      await loadData();
+      showNotification('Vehicle marked as serviced!');
     }
   };
 
@@ -86,7 +89,7 @@ export function Dashboard({ showNotification }: DashboardProps) {
     <>
       <div className="screen-header">
         <h2>Dashboard</h2>
-        <button className="refresh-btn" onClick={() => forceUpdate(n => n + 1)}>🔄 Refresh</button>
+        <button className="refresh-btn" onClick={loadData}>🔄 Refresh</button>
       </div>
 
       <div className="summary-cards">
@@ -108,7 +111,7 @@ export function Dashboard({ showNotification }: DashboardProps) {
         </div>
         <div className="card stat-card">
           <div className="stat-label">Maintenance</div>
-          <div className="stat-value">{formatCurrency(totalMaintenance)}</div>
+          <div className="stat-value">{formatCurrency(totalMaint)}</div>
         </div>
         <div className="card stat-card">
           <div className="stat-label">Net Profit</div>
@@ -132,9 +135,7 @@ export function Dashboard({ showNotification }: DashboardProps) {
                   <p>Service overdue! Total KM: {driver.totalKm.toLocaleString()} km</p>
                   <p>Last service: {driver.lastServiceKm.toLocaleString()} km</p>
                 </div>
-                <button className="mark-serviced-btn" onClick={() => markAsServiced(driver.id)}>
-                  Mark Serviced
-                </button>
+                <button className="mark-serviced-btn" onClick={() => handleMarkServiced(driver.id)}>Mark Serviced</button>
               </div>
             </div>
           ))}

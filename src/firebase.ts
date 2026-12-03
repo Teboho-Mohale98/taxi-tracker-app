@@ -3,13 +3,13 @@ import { getAuth } from "firebase/auth";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from "firebase/firestore";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyCp40hSmP344F4-rWegIIfd3RuAILP0w2E",
-  authDomain: "taxi-tracker-pro-8b5a6.firebaseapp.com",
-  projectId: "taxi-tracker-pro-8b5a6",
-  storageBucket: "taxi-tracker-pro-8b5a6.firebasestorage.app",
-  messagingSenderId: "558789964730",
-  appId: "1:558789964730:web:acfc82bcbb98f2651d2383",
-  measurementId: "G-1RQRYEFLB7"
+  apiKey: "AIzaSyCWpAWd5BvEsMtE5SB-7z7H5T2ycawVGi4",
+  authDomain: "taxi-tracker-pro.firebaseapp.com",
+  projectId: "taxi-tracker-pro",
+  storageBucket: "taxi-tracker-pro.firebasestorage.app",
+  messagingSenderId: "434444066111",
+  appId: "1:434444066111:web:93b395ac82d72d137b478a",
+  measurementId: "G-D109DDC21M"
 };
 
 const app = initializeApp(firebaseConfig);

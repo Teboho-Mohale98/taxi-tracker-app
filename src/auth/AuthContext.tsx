@@ -26,13 +26,19 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null);
 
+// The fleet name typed on the sign-up form. The app shell may call
+// ensureFleet as soon as the account exists, before signUp gets to it,
+// so both paths need to see the name the owner chose.
+let pendingFleetName = '';
+
 /** Creates the owner's fleet document the first time they sign in. */
 async function ensureFleet(user: User, fleetName?: string): Promise<void> {
   const ref = doc(db, 'fleets', user.uid);
   const snap = await getDoc(ref);
   if (snap.exists()) return;
+  const chosen = (fleetName || pendingFleetName).trim();
   const fleet: Fleet = {
-    name: fleetName?.trim() || (user.displayName ? `${user.displayName}'s Fleet` : 'My Fleet'),
+    name: chosen || (user.displayName ? `${user.displayName}'s Fleet` : 'My Fleet'),
     ownerUid: user.uid,
     ownerEmail: user.email ?? '',
     serviceIntervalKm: 10000,
@@ -51,14 +57,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     user,
     loading,
     async signIn(email, password) {
+      pendingFleetName = '';
       await signInWithEmailAndPassword(auth, email.trim(), password);
     },
     async signUp(email, password, fleetName) {
+      pendingFleetName = fleetName;
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
       await updateProfile(cred.user, { displayName: fleetName.trim() });
       await ensureFleet(cred.user, fleetName);
     },
     async signInWithGoogle() {
+      pendingFleetName = '';
       const cred = await signInWithPopup(auth, new GoogleAuthProvider());
       await ensureFleet(cred.user);
     },

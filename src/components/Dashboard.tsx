@@ -1,146 +1,139 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useMemo } from 'react';
 import { Bar } from 'react-chartjs-2';
-import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend } from 'chart.js';
-import type { Driver, DailyEntry, MaintenanceRecord } from '../types';
-import { fetchDrivers, fetchEntries, fetchMaintenance, updateDriver } from '../store/FirebaseStore';
-import { formatCurrency, getStartOfWeek, getEndOfWeek, isServiceDue } from '../utils';
+import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Tooltip } from 'chart.js';
+import type { Screen, Vehicle } from '../types';
+import { useData } from '../store/DataContext';
+import { buildReport, dailySeries, presetPeriod } from '../utils/report';
+import { complianceAlerts, expiryText, formatCurrency, isServiceDue, kmSinceService, parseDate, today } from '../utils';
+import { Stat } from './Reports';
 
-ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend);
+ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip);
 
-interface DashboardProps {
-  showNotification: (message: string, type?: 'success' | 'error') => void;
-}
+export function Dashboard({ onNavigate }: { onNavigate: (s: Screen) => void }) {
+  const { fleet, vehicles, drivers, entries, maintenance, fees, serviceIntervalKm, update, save } = useData();
 
-export function Dashboard({ showNotification }: DashboardProps) {
-  const [drivers, setDrivers] = useState<Driver[]>([]);
-  const [entries, setEntries] = useState<DailyEntry[]>([]);
-  const [maintenance, setMaintenance] = useState<MaintenanceRecord[]>([]);
+  const period = presetPeriod('this-week');
+  const report = useMemo(
+    () => buildReport(period, { vehicles, drivers, entries, maintenance, fees }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [period.from, vehicles, drivers, entries, maintenance, fees],
+  );
+  const t = report.totals;
 
-  const loadData = useCallback(async () => {
-    const [d, e, m] = await Promise.all([fetchDrivers(), fetchEntries(), fetchMaintenance()]);
-    setDrivers(d);
-    setEntries(e);
-    setMaintenance(m);
-  }, []);
-
-  useEffect(() => { loadData(); }, [loadData]);
-
-  const weekStart = getStartOfWeek(new Date());
-  const weekEnd = getEndOfWeek(weekStart);
-
+  const activeVehicles = vehicles.filter(v => v.isActive);
   const activeDrivers = drivers.filter(d => d.isActive);
-  const serviceDueCount = activeDrivers.filter(d => isServiceDue(d.totalKm, d.lastServiceKm)).length;
+  const serviceDue = activeVehicles.filter(v => isServiceDue(v, serviceIntervalKm));
+  const compliance = complianceAlerts(activeVehicles);
+  const todayStr = today();
+  const missingToday = activeDrivers.filter(d => d.vehicleId && !entries.some(e => e.driverId === d.id && e.date === todayStr));
 
-  const weekEntries = entries.filter(e => {
-    const d = new Date(e.date);
-    return d >= weekStart && d <= weekEnd;
-  });
-
-  const weekMaintenance = maintenance.filter(m => {
-    const d = new Date(m.date);
-    return d >= weekStart && d <= weekEnd;
-  });
-
-  const totalEarnings = weekEntries.reduce((sum, e) => sum + e.amountMade, 0);
-  const totalFuel = weekEntries.reduce((sum, e) => sum + e.fuelCost, 0);
-  const totalMaint = weekMaintenance.reduce((sum, m) => sum + m.cost, 0);
-  const netProfit = totalEarnings - totalFuel - totalMaint;
-
-  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const current = new Date(weekStart);
-  const earnings = days.map(() => {
-    const dayEarnings = entries
-      .filter(e => new Date(e.date).toDateString() === current.toDateString())
-      .reduce((sum, e) => sum + e.amountMade, 0);
-    current.setDate(current.getDate() + 1);
-    return dayEarnings;
-  });
-
+  const series = dailySeries(report.entries, period);
   const chartData = {
-    labels: days,
-    datasets: [{
-      label: 'Daily Earnings (R)',
-      data: earnings,
-      backgroundColor: 'rgba(255, 215, 0, 0.6)',
-      borderColor: 'rgba(255, 215, 0, 1)',
-      borderWidth: 2,
-    }],
+    labels: series.map(s => parseDate(s.date).toLocaleDateString('en-ZA', { weekday: 'short' })),
+    datasets: [{ label: 'Cash in', data: series.map(s => s.cashIn), backgroundColor: 'rgba(255, 193, 7, 0.75)', borderRadius: 6 }],
   };
-
   const chartOptions = {
     responsive: true,
-    maintainAspectRatio: true,
-    plugins: { legend: { display: false } },
-    scales: { y: { beginAtZero: true, ticks: { callback: (value: string | number) => `R${value}` } } },
+    maintainAspectRatio: false,
+    plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c: { parsed: { y: number | null } }) => formatCurrency(c.parsed.y ?? 0) } } },
+    scales: { y: { beginAtZero: true, ticks: { callback: (v: string | number) => `R${Number(v).toLocaleString()}` } } },
   };
 
-  const serviceDueDrivers = activeDrivers.filter(d => isServiceDue(d.totalKm, d.lastServiceKm));
+  const markServiced = (v: Vehicle) =>
+    save(() => update('vehicles', v.id, { lastServiceKm: v.odometerKm }), `${v.registration} marked as serviced`);
 
-  const handleMarkServiced = async (driverId: string) => {
-    const driver = drivers.find(d => d.id === driverId);
-    if (driver) {
-      await updateDriver(driverId, { lastServiceKm: driver.totalKm });
-      await loadData();
-      showNotification('Vehicle marked as serviced!');
-    }
-  };
+  // First-run checklist so a new customer knows what to do.
+  if (activeVehicles.length === 0 || activeDrivers.length === 0) {
+    return (
+      <>
+        <div className="screen-header"><h2>Welcome{fleet?.name ? `, ${fleet.name}` : ''} 👋</h2></div>
+        <div className="card onboarding">
+          <h3>Get your fleet set up in 3 steps</h3>
+          <ol className="steps">
+            <li className={activeVehicles.length ? 'done' : ''}>
+              <div><strong>Add your taxis</strong><p>Registration, odometer and licence-disc, roadworthy and insurance expiry dates.</p></div>
+              <button className="btn btn-primary btn-small" onClick={() => onNavigate('fleet')}>{activeVehicles.length ? 'Done ✓' : 'Add taxi'}</button>
+            </li>
+            <li className={activeDrivers.length ? 'done' : ''}>
+              <div><strong>Add your drivers</strong><p>Assign each driver to a taxi and set their daily target.</p></div>
+              <button className="btn btn-primary btn-small" onClick={() => onNavigate('fleet')}>{activeDrivers.length ? 'Done ✓' : 'Add driver'}</button>
+            </li>
+            <li>
+              <div><strong>Capture the daily cash-in</strong><p>Every evening, record what each driver brought in and what was spent on fuel.</p></div>
+              <button className="btn btn-secondary btn-small" onClick={() => onNavigate('daily-entries')}>Open</button>
+            </li>
+          </ol>
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
       <div className="screen-header">
-        <h2>Dashboard</h2>
-        <button className="refresh-btn" onClick={loadData}>🔄 Refresh</button>
+        <h2>This week</h2>
+        <button className="btn btn-primary" onClick={() => onNavigate('daily-entries')}>+ Capture cash-in</button>
       </div>
 
       <div className="summary-cards">
-        <div className="card stat-card">
-          <div className="stat-label">Active Drivers</div>
-          <div className="stat-value">{activeDrivers.length}</div>
-        </div>
-        <div className="card stat-card">
-          <div className="stat-label">Service Due</div>
-          <div className="stat-value warning">{serviceDueCount}</div>
-        </div>
-        <div className="card stat-card">
-          <div className="stat-label">Total Earnings</div>
-          <div className="stat-value success">{formatCurrency(totalEarnings)}</div>
-        </div>
-        <div className="card stat-card">
-          <div className="stat-label">Fuel Costs</div>
-          <div className="stat-value">{formatCurrency(totalFuel)}</div>
-        </div>
-        <div className="card stat-card">
-          <div className="stat-label">Maintenance</div>
-          <div className="stat-value">{formatCurrency(totalMaint)}</div>
-        </div>
-        <div className="card stat-card">
-          <div className="stat-label">Net Profit</div>
-          <div className={`stat-value ${netProfit >= 0 ? 'success' : 'error'}`}>{formatCurrency(netProfit)}</div>
-        </div>
+        <Stat label="Cash brought in" value={formatCurrency(t.cashIn)} tone="success" />
+        <Stat label="Shortfall vs target" value={formatCurrency(t.shortfall)} tone={t.shortfall > 0 ? 'error' : undefined} hint={t.target ? `${Math.round((t.cashIn / t.target) * 100)}% of target` : undefined} />
+        <Stat label="Total costs" value={formatCurrency(t.costs)} hint={`Fuel ${formatCurrency(t.fuel)} · Other ${formatCurrency(t.maintenance + t.fees)}`} />
+        <Stat label="Net profit" value={formatCurrency(t.net)} tone={t.net >= 0 ? 'success' : 'error'} />
       </div>
 
-      <div className="card chart-card">
-        <h3>Weekly Performance</h3>
-        <Bar data={chartData} options={chartOptions} />
-      </div>
+      <div className="two-col">
+        <div className="card chart-card">
+          <h3>Daily cash-in</h3>
+          <div className="chart-box"><Bar data={chartData} options={chartOptions} /></div>
+        </div>
 
-      {serviceDueDrivers.length > 0 && (
         <div className="card">
-          <h3>⚠️ Service Reminders</h3>
-          {serviceDueDrivers.map(driver => (
-            <div key={driver.id} className="service-reminder-item">
-              <div className="service-reminder-header">
-                <div className="reminder-info">
-                  <h4>{driver.name} - {driver.taxiNumber}</h4>
-                  <p>Service overdue! Total KM: {driver.totalKm.toLocaleString()} km</p>
-                  <p>Last service: {driver.lastServiceKm.toLocaleString()} km</p>
-                </div>
-                <button className="mark-serviced-btn" onClick={() => handleMarkServiced(driver.id)}>Mark Serviced</button>
-              </div>
-            </div>
-          ))}
+          <h3>Needs attention</h3>
+          {compliance.length === 0 && serviceDue.length === 0 && missingToday.length === 0 ? (
+            <p className="muted">All good — nothing needs your attention right now. ✅</p>
+          ) : (
+            <ul className="alert-list">
+              {compliance.map(a => (
+                <li key={`${a.vehicle.id}-${a.label}`} className={`alert alert-${a.status === 'expired' ? 'error' : 'warning'}`}>
+                  <span><strong>{a.vehicle.registration}</strong> {a.label.toLowerCase()} {expiryText(a.days)}</span>
+                </li>
+              ))}
+              {serviceDue.map(v => (
+                <li key={v.id} className="alert alert-warning">
+                  <span><strong>{v.registration}</strong> service due — {kmSinceService(v).toLocaleString()} km since last service</span>
+                  <button className="btn btn-small btn-warning" onClick={() => markServiced(v)}>Mark serviced</button>
+                </li>
+              ))}
+              {missingToday.length > 0 && (
+                <li className="alert alert-info">
+                  <span>No cash-in captured today for {missingToday.map(d => d.name).join(', ')}</span>
+                  <button className="btn btn-small btn-secondary" onClick={() => onNavigate('daily-entries')}>Capture</button>
+                </li>
+              )}
+            </ul>
+          )}
         </div>
-      )}
+      </div>
+
+      <div className="card">
+        <h3>Taxis this week</h3>
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead><tr><th>Taxi</th><th>Cash in</th><th>Costs</th><th>Net profit</th></tr></thead>
+            <tbody>
+              {report.byVehicle.filter(r => r.vehicle.isActive).map(({ vehicle, totals: v }) => (
+                <tr key={vehicle.id}>
+                  <td><strong>{vehicle.registration}</strong></td>
+                  <td>{formatCurrency(v.cashIn)}</td>
+                  <td>{formatCurrency(v.costs)}</td>
+                  <td className={v.net >= 0 ? 'text-success' : 'text-error'}><strong>{formatCurrency(v.net)}</strong></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </>
   );
 }

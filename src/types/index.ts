@@ -1,31 +1,59 @@
-export interface Driver {
-  id: string;
+/** A fleet belongs to one owner account. Its id is the owner's Firebase Auth uid. */
+export interface Fleet {
   name: string;
-  taxiNumber: string;
-  totalKm: number;
+  ownerUid: string;
+  ownerEmail: string;
+  serviceIntervalKm: number;
+  createdAt: string;
+}
+
+export interface Vehicle {
+  id: string;
+  registration: string;
+  description: string; // e.g. "Toyota Quantum 2019"
+  route: string;
+  odometerKm: number;
   lastServiceKm: number;
+  licenceDiscExpiry: string; // yyyy-mm-dd, '' when unknown
+  roadworthyExpiry: string;
+  insuranceExpiry: string;
+  operatingPermitExpiry: string;
   isActive: boolean;
   createdAt: string;
 }
+
+export interface Driver {
+  id: string;
+  name: string;
+  phone: string;
+  vehicleId: string; // '' when not assigned
+  dailyTarget: number; // amount the driver is expected to bring in per day
+  isActive: boolean;
+  createdAt: string;
+}
+
+export type FuelType = 'petrol' | 'diesel';
 
 export interface DailyEntry {
   id: string;
   driverId: string;
   driverName: string;
-  taxiNumber: string;
-  date: string;
-  cashBrought: number;
-  amountMade: number;
+  vehicleId: string;
+  vehicleReg: string;
+  date: string; // yyyy-mm-dd
+  target: number; // driver's target on the day the entry was captured
+  cashBrought: number; // what the driver handed over
   fuelCost: number;
-  fuelType: 'petrol' | 'diesel';
+  fuelType: FuelType;
+  odometerKm: number; // 0 when not captured
   notes: string;
   createdAt: string;
 }
 
 export interface MaintenanceRecord {
   id: string;
-  taxiId: string;
-  taxiNumber: string;
+  vehicleId: string;
+  vehicleReg: string;
   type: string;
   cost: number;
   date: string;
@@ -33,14 +61,19 @@ export interface MaintenanceRecord {
   createdAt: string;
 }
 
-export interface WeeklyFee {
+export type FeeType = 'rank' | 'association' | 'insurance' | 'tracking' | 'finance' | 'other';
+
+export interface Fee {
   id: string;
-  weekStart: string;
-  weekEnd: string;
-  rankFee: number;
+  vehicleId: string; // '' means the whole fleet
+  vehicleReg: string;
+  type: FeeType;
+  amount: number;
+  date: string;
   notes: string;
-  isApplied: boolean;
   createdAt: string;
 }
 
-export type Screen = 'dashboard' | 'drivers' | 'daily-entries' | 'maintenance' | 'reports';
+export type Screen = 'dashboard' | 'fleet' | 'daily-entries' | 'costs' | 'reports';
+
+export type NotifyFn = (message: string, type?: 'success' | 'error') => void;

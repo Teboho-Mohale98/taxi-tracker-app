@@ -7,12 +7,21 @@ takings, running costs and maintenance in one place.
 
 ## Features
 
-- **Dashboard** — active drivers, service-due alerts, total earnings, fuel and
-  maintenance costs, and net profit at a glance.
-- **Drivers** and **Daily Entries** — capture per-driver takings and shifts.
-- **Maintenance** — schedule and log vehicle servicing.
-- **Reports** — charts (Chart.js) and summary analytics.
-- **Cloud sync** with Firebase Firestore.
+- **Accounts** — owners sign up with email/password or Google. Each fleet's
+  data is private to its owner, enforced by Firestore security rules.
+- **Taxis** — registration, route, odometer, service counter, and expiry
+  dates for the licence disc, roadworthy, insurance and operating permit.
+- **Drivers** — phone, assigned taxi and a daily cash-in target.
+- **Daily cash-in** — what each driver brought in, fuel paid and odometer,
+  with live target and shortfall tracking.
+- **Costs** — maintenance plus rank, association, insurance, tracking and
+  finance payments, per taxi or for the whole fleet.
+- **Dashboard** — this week's cash-in, shortfall, costs and net profit, plus
+  alerts for expiring documents, services due and missing cash-ins.
+- **Reports** — any date range; profit by taxi and driver performance;
+  export to Excel (CSV) or print / save as PDF.
+- **Offline-first** — data is cached on the device and changes made without
+  signal sync automatically when the connection returns.
 
 ## Tech
 
@@ -24,3 +33,19 @@ takings, running costs and maintenance in one place.
 npm install
 npm run dev
 ```
+
+## Firebase setup
+
+1. In the [Firebase console](https://console.firebase.google.com/) for the
+   project, open **Authentication → Sign-in method** and enable
+   **Email/Password** and **Google**.
+2. Under **Authentication → Settings → Authorized domains**, add the domain
+   the app is deployed to (e.g. your Vercel domain).
+3. Deploy the security rules:
+
+   ```bash
+   firebase deploy --only firestore:rules
+   ```
+
+Data is stored under `fleets/{ownerUid}/` (`vehicles`, `drivers`,
+`daily_entries`, `maintenance`, `fees`).

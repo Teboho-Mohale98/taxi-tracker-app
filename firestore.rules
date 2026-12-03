@@ -1,0 +1,30 @@
+rules_version = '2';
+
+// Each customer (fleet owner) can only read and write their own fleet.
+// A fleet's id is the owner's Firebase Auth uid: fleets/{uid}/...
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(fleetId) {
+      return request.auth != null && request.auth.uid == fleetId;
+    }
+
+    match /fleets/{fleetId} {
+      allow read, update: if isOwner(fleetId);
+      allow create: if isOwner(fleetId)
+        && request.resource.data.ownerUid == request.auth.uid;
+      allow delete: if false;
+
+      match /{collection}/{docId} {
+        allow read, write: if isOwner(fleetId)
+          && collection in ['vehicles', 'drivers', 'daily_entries', 'maintenance', 'fees'];
+      }
+    }
+
+    // Everything else, including the old shared top-level collections
+    // (drivers, daily_entries, maintenance), is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

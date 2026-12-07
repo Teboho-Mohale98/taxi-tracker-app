@@ -3,8 +3,9 @@ import type { FuelType } from '../types';
 import { useData } from '../store/DataContext';
 import { FieldError } from './Modal';
 import { formatCurrency, formatDate, num, today } from '../utils';
+import { dayExpenses } from '../utils/report';
 
-const emptyForm = { driverId: '', vehicleId: '', date: today(), cashBrought: '', fuelCost: '', fuelType: 'diesel' as FuelType, odometerKm: '', notes: '' };
+const emptyForm = { driverId: '', vehicleId: '', date: today(), cashBrought: '', fuelCost: '', fuelType: 'diesel' as FuelType, otherExpenses: '', otherExpensesNote: '', odometerKm: '', notes: '' };
 type Form = typeof emptyForm;
 
 export function DailyEntries() {
@@ -21,6 +22,7 @@ export function DailyEntries() {
 
   const cash = num(form.cashBrought) || 0;
   const fuel = num(form.fuelCost) || 0;
+  const other = num(form.otherExpenses) || 0;
   const target = driver?.dailyTarget || 0;
   const shortfall = Math.max(0, target - cash);
 
@@ -36,9 +38,11 @@ export function DailyEntries() {
     if (!form.date) e.date = 'Choose a date.';
     else if (form.date > today()) e.date = 'The date cannot be in the future.';
     const c = num(form.cashBrought);
-    if (!Number.isFinite(c) || c < 0) e.cashBrought = 'Enter the cash brought in (0 if nothing).';
+    if (!Number.isFinite(c) || c < 0) e.cashBrought = 'Enter the hard cash brought in (0 if nothing).';
     const f = form.fuelCost === '' ? 0 : num(form.fuelCost);
     if (!Number.isFinite(f) || f < 0) e.fuelCost = 'Fuel cost must be zero or more.';
+    const x = form.otherExpenses === '' ? 0 : num(form.otherExpenses);
+    if (!Number.isFinite(x) || x < 0) e.otherExpenses = 'Other expenses must be zero or more.';
     if (form.odometerKm !== '') {
       const o = num(form.odometerKm);
       if (!Number.isFinite(o) || o < 0) e.odometerKm = 'Enter a valid odometer reading.';
@@ -67,6 +71,8 @@ export function DailyEntries() {
         cashBrought: num(form.cashBrought),
         fuelCost: form.fuelCost === '' ? 0 : num(form.fuelCost),
         fuelType: form.fuelType,
+        otherExpenses: form.otherExpenses === '' ? 0 : num(form.otherExpenses),
+        otherExpensesNote: form.otherExpensesNote.trim(),
         odometerKm,
         notes: form.notes.trim(),
         createdAt: new Date().toISOString(),
@@ -127,31 +133,42 @@ export function DailyEntries() {
                 <input type="date" max={today()} value={form.date} onChange={set('date')} />
                 <FieldError message={errors.date} />
               </div>
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Cash brought in (R) *</label>
-                  <input type="number" inputMode="decimal" min="0" step="0.01" value={form.cashBrought} onChange={set('cashBrought')} />
-                  <FieldError message={errors.cashBrought} />
-                </div>
-                <div className="form-group">
-                  <label>Fuel paid (R)</label>
-                  <input type="number" inputMode="decimal" min="0" step="0.01" value={form.fuelCost} onChange={set('fuelCost')} />
-                  <FieldError message={errors.fuelCost} />
-                </div>
+              <div className="form-group">
+                <label htmlFor="cashBrought">Hard cash brought in (R) *</label>
+                <input id="cashBrought" type="number" inputMode="decimal" min="0" step="0.01" value={form.cashBrought} onChange={set('cashBrought')} />
+                <div className="muted small">The physical cash handed to you, after the day's expenses were paid.</div>
+                <FieldError message={errors.cashBrought} />
               </div>
               <div className="form-row">
                 <div className="form-group">
-                  <label>Fuel type</label>
-                  <select value={form.fuelType} onChange={set('fuelType')}>
+                  <label htmlFor="fuelCost">Petrol / diesel used (R)</label>
+                  <input id="fuelCost" type="number" inputMode="decimal" min="0" step="0.01" value={form.fuelCost} onChange={set('fuelCost')} />
+                  <FieldError message={errors.fuelCost} />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="fuelType">Fuel type</label>
+                  <select id="fuelType" value={form.fuelType} onChange={set('fuelType')}>
                     <option value="diesel">Diesel</option>
                     <option value="petrol">Petrol</option>
                   </select>
                 </div>
+              </div>
+              <div className="form-row">
                 <div className="form-group">
-                  <label>Odometer at end of day (km)</label>
-                  <input type="number" inputMode="numeric" min="0" value={form.odometerKm} onChange={set('odometerKm')} placeholder={vehicle ? `Last: ${vehicle.odometerKm.toLocaleString()}` : ''} />
-                  <FieldError message={errors.odometerKm} />
+                  <label htmlFor="otherExpenses">Other expenses used (R)</label>
+                  <input id="otherExpenses" type="number" inputMode="decimal" min="0" step="0.01" value={form.otherExpenses} onChange={set('otherExpenses')} />
+                  <div className="muted small">Paid from the day's fares. Don't add these under Costs as well.</div>
+                  <FieldError message={errors.otherExpenses} />
                 </div>
+                <div className="form-group">
+                  <label htmlFor="otherExpensesNote">What were they for?</label>
+                  <input id="otherExpensesNote" value={form.otherExpensesNote} onChange={set('otherExpensesNote')} placeholder="e.g. Car wash, rank fee" />
+                </div>
+              </div>
+              <div className="form-group">
+                <label htmlFor="odometerKm">Odometer at end of day (km)</label>
+                <input id="odometerKm" type="number" inputMode="numeric" min="0" value={form.odometerKm} onChange={set('odometerKm')} placeholder={vehicle ? `Last: ${vehicle.odometerKm.toLocaleString()}` : ''} />
+                <FieldError message={errors.odometerKm} />
               </div>
               <div className="form-group">
                 <label>Notes</label>
@@ -161,7 +178,8 @@ export function DailyEntries() {
               <div className="entry-preview">
                 <div><span>Target</span><strong>{target ? formatCurrency(target) : '—'}</strong></div>
                 <div><span>Shortfall</span><strong className={shortfall > 0 ? 'text-error' : 'text-success'}>{target ? formatCurrency(shortfall) : '—'}</strong></div>
-                <div><span>Net after fuel</span><strong className={cash - fuel >= 0 ? 'text-success' : 'text-error'}>{formatCurrency(cash - fuel)}</strong></div>
+                <div><span>Day's expenses</span><strong>{formatCurrency(fuel + other)}</strong></div>
+                <div><span>Total made</span><strong className="text-success">{formatCurrency(cash + fuel + other)}</strong></div>
               </div>
 
               <button type="submit" className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Saving…' : 'Save entry'}</button>
@@ -187,8 +205,10 @@ export function DailyEntries() {
                   <div className="entry-info">
                     <h4>{e.driverName} <span className="muted">· {e.vehicleReg} · {formatDate(e.date)}</span></h4>
                     <div className="entry-details">
-                      Cash in <strong>{formatCurrency(e.cashBrought)}</strong>
+                      Hard cash <strong>{formatCurrency(e.cashBrought)}</strong>
                       {' · '}Fuel {formatCurrency(e.fuelCost)} ({e.fuelType})
+                      {e.otherExpenses ? ` · Other ${formatCurrency(e.otherExpenses)}${e.otherExpensesNote ? ` (${e.otherExpensesNote})` : ''}` : ''}
+                      {' · '}Total made {formatCurrency(e.cashBrought + dayExpenses(e))}
                       {e.odometerKm ? ` · ${e.odometerKm.toLocaleString()} km` : ''}
                     </div>
                     {e.target > 0 && (

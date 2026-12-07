@@ -30,7 +30,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (s: Screen) => void }) {
   const series = dailySeries(report.entries, period);
   const chartData = {
     labels: series.map(s => parseDate(s.date).toLocaleDateString('en-ZA', { weekday: 'short' })),
-    datasets: [{ label: 'Cash in', data: series.map(s => s.cashIn), backgroundColor: 'rgba(255, 193, 7, 0.75)', borderRadius: 6 }],
+    datasets: [{ label: 'Hard cash', data: series.map(s => s.cashIn), backgroundColor: 'rgba(255, 193, 7, 0.75)', borderRadius: 6 }],
   };
   const chartOptions = {
     responsive: true,
@@ -59,7 +59,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (s: Screen) => void }) {
               <button className="btn btn-primary btn-small" onClick={() => onNavigate('fleet')}>{activeDrivers.length ? 'Done ✓' : 'Add driver'}</button>
             </li>
             <li>
-              <div><strong>Capture the daily cash-in</strong><p>Every evening, record what each driver brought in and what was spent on fuel.</p></div>
+              <div><strong>Capture the daily cash-in</strong><p>Every evening, record the hard cash each driver brought in, and the petrol and other expenses used that day.</p></div>
               <button className="btn btn-secondary btn-small" onClick={() => onNavigate('daily-entries')}>Open</button>
             </li>
           </ol>
@@ -76,15 +76,16 @@ export function Dashboard({ onNavigate }: { onNavigate: (s: Screen) => void }) {
       </div>
 
       <div className="summary-cards">
-        <Stat label="Cash brought in" value={formatCurrency(t.cashIn)} tone="success" />
+        <Stat label="Hard cash brought in" value={formatCurrency(t.cashIn)} tone="success" />
+        <Stat label="Total made" value={formatCurrency(t.takings)} hint="Hard cash + day's expenses" />
         <Stat label="Shortfall vs target" value={formatCurrency(t.shortfall)} tone={t.shortfall > 0 ? 'error' : undefined} hint={t.target ? `${Math.round((t.cashIn / t.target) * 100)}% of target` : undefined} />
-        <Stat label="Total costs" value={formatCurrency(t.costs)} hint={`Fuel ${formatCurrency(t.fuel)} · Other ${formatCurrency(t.maintenance + t.fees)}`} />
-        <Stat label="Net profit" value={formatCurrency(t.net)} tone={t.net >= 0 ? 'success' : 'error'} />
+        <Stat label="Total costs" value={formatCurrency(t.costs)} hint={`Day's expenses ${formatCurrency(t.fuel + t.otherExpenses)} · Maintenance & fees ${formatCurrency(t.maintenance + t.fees)}`} />
+        <Stat label="Net profit" value={formatCurrency(t.net)} tone={t.net >= 0 ? 'success' : 'error'} hint="Total made − total costs" />
       </div>
 
       <div className="two-col">
         <div className="card chart-card">
-          <h3>Daily cash-in</h3>
+          <h3>Hard cash per day</h3>
           <div className="chart-box"><Bar data={chartData} options={chartOptions} /></div>
         </div>
 
@@ -120,12 +121,13 @@ export function Dashboard({ onNavigate }: { onNavigate: (s: Screen) => void }) {
         <h3>Taxis this week</h3>
         <div className="table-wrap">
           <table className="data-table">
-            <thead><tr><th>Taxi</th><th>Cash in</th><th>Costs</th><th>Net profit</th></tr></thead>
+            <thead><tr><th>Taxi</th><th>Hard cash</th><th>Total made</th><th>Costs</th><th>Net profit</th></tr></thead>
             <tbody>
               {report.byVehicle.filter(r => r.vehicle.isActive).map(({ vehicle, totals: v }) => (
                 <tr key={vehicle.id}>
                   <td><strong>{vehicle.registration}</strong></td>
                   <td>{formatCurrency(v.cashIn)}</td>
+                  <td>{formatCurrency(v.takings)}</td>
                   <td>{formatCurrency(v.costs)}</td>
                   <td className={v.net >= 0 ? 'text-success' : 'text-error'}><strong>{formatCurrency(v.net)}</strong></td>
                 </tr>

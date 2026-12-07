@@ -109,7 +109,7 @@ a { color: var(--info-color); }
 .entry-amount { font-weight: 700; white-space: nowrap; }
 .inline-filter { display: flex; gap: 6px; align-items: center; }
 .inline-filter input { padding: 6px 8px; border: 1px solid var(--border-color); border-radius: 8px; }
-.entry-preview { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; background: var(--bg-color); border-radius: 10px; padding: 12px; margin-bottom: 16px; }
+.entry-preview { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; background: var(--bg-color); border-radius: 10px; padding: 12px; margin-bottom: 16px; }
 .entry-preview div { display: flex; flex-direction: column; gap: 2px; }
 .entry-preview span { font-size: 11px; text-transform: uppercase; color: var(--text-secondary); letter-spacing: .4px; }
 .summary-cards .stat-card { margin-bottom: 0; text-align: left; }

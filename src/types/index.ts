@@ -42,8 +42,10 @@ export interface DailyEntry {
   vehicleReg: string;
   date: string; // yyyy-mm-dd
   target: number; // driver's target on the day the entry was captured
-  cashBrought: number; // what the driver handed over
-  fuelCost: number;
+  cashBrought: number; // hard cash handed over, after the day's expenses were paid from the fares
+  fuelCost: number; // paid from the fares during the day
+  otherExpenses?: number; // also paid from the fares; missing on older entries
+  otherExpensesNote?: string; // what the other expenses were for
   fuelType: FuelType;
   odometerKm: number; // 0 when not captured
   notes: string;

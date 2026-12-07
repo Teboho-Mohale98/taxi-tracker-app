@@ -39,11 +39,18 @@ export function presetPeriod(key: Exclude<PresetKey, 'custom'>, now = new Date()
   }
 }
 
+/** Petrol/diesel and other expenses the driver paid from the fares during the day. */
+export function dayExpenses(e: Pick<DailyEntry, 'fuelCost' | 'otherExpenses'>): number {
+  return e.fuelCost + (e.otherExpenses ?? 0);
+}
+
 export interface Totals {
-  cashIn: number;
+  takings: number; // everything made: hard cash plus the day's expenses
+  cashIn: number; // hard cash handed over
   target: number;
   shortfall: number;
   fuel: number;
+  otherExpenses: number;
   maintenance: number;
   fees: number;
   costs: number;
@@ -56,11 +63,15 @@ function totals(entries: DailyEntry[], maintenance: MaintenanceRecord[], fees: F
   const target = entries.reduce((s, e) => s + (e.target || 0), 0);
   const shortfall = entries.reduce((s, e) => s + Math.max(0, (e.target || 0) - e.cashBrought), 0);
   const fuel = entries.reduce((s, e) => s + e.fuelCost, 0);
+  const otherExpenses = entries.reduce((s, e) => s + (e.otherExpenses ?? 0), 0);
+  const takings = cashIn + fuel + otherExpenses;
   const maint = maintenance.reduce((s, m) => s + m.cost, 0);
   const fee = fees.reduce((s, f) => s + f.amount, 0);
-  const costs = fuel + maint + fee;
+  const costs = fuel + otherExpenses + maint + fee;
   return {
-    cashIn, target, shortfall, fuel, maintenance: maint, fees: fee, costs, net: cashIn - costs,
+    takings, cashIn, target, shortfall, fuel, otherExpenses, maintenance: maint, fees: fee, costs,
+    // The day's expenses already came out of the fares, so this equals cashIn - maintenance - fees.
+    net: takings - costs,
     daysWorked: new Set(entries.map(e => `${e.driverId}|${e.date}`)).size,
   };
 }

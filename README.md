@@ -12,8 +12,9 @@ takings, running costs and maintenance in one place.
 - **Taxis** — registration, route, odometer, service counter, and expiry
   dates for the licence disc, roadworthy, insurance and operating permit.
 - **Drivers** — phone, assigned taxi and a daily cash-in target.
-- **Daily cash-in** — what each driver brought in, fuel paid and odometer,
-  with live target and shortfall tracking.
+- **Daily cash-in** — the hard cash each driver handed over, plus the petrol
+  and other expenses paid from the fares that day. Total made is the two added
+  together; targets and shortfalls are measured against the hard cash.
 - **Costs** — maintenance plus rank, association, insurance, tracking and
   finance payments, per taxi or for the whole fleet.
 - **Dashboard** — this week's cash-in, shortfall, costs and net profit, plus

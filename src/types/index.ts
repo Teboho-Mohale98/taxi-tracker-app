@@ -30,6 +30,40 @@ export interface Driver {
   dailyTarget: number; // amount the driver is expected to bring in per day
   isActive: boolean;
   createdAt: string;
+  restrictions?: Restrictions; // what this driver's own login may do
+  inviteCode?: string; // the latest invite link, so a new one can cancel it
+}
+
+export interface Restrictions {
+  todayOnly: boolean;
+  ownTaxiOnly: boolean;
+  hideTarget: boolean;
+}
+
+/**
+ * The only fleet settings a driver's login can read. The owner's app keeps it
+ * in step with the driver, taxis and fleet name.
+ */
+export interface DriverAccess {
+  id: string; // driver id
+  driverName: string;
+  fleetName: string;
+  isActive: boolean;
+  todayOnly: boolean;
+  hideTarget: boolean;
+  target: number; // 0 when hidden, so it never reaches the driver's phone
+  assignedVehicleId: string;
+  vehicles: Record<string, string>; // taxi id -> registration the driver may capture for
+}
+
+/** Links a driver's sign-in account to one driver in one fleet. */
+export interface Member {
+  uid: string;
+  fleetId: string;
+  driverId: string;
+  email: string;
+  inviteCode: string;
+  joinedAt: string;
 }
 
 export type FuelType = 'petrol' | 'diesel';
@@ -49,6 +83,25 @@ export interface DailyEntry {
   fuelType: FuelType;
   odometerKm: number; // 0 when not captured
   notes: string;
+  createdAt: string;
+  fromDriver?: boolean; // confirmed from a submission with the same id
+}
+
+/** An amount sent in by a driver. It only becomes a DailyEntry once the owner confirms it. */
+export interface Submission {
+  id: string;
+  driverId: string;
+  vehicleId: string;
+  vehicleReg: string;
+  date: string;
+  cashBrought: number;
+  fuelCost: number;
+  fuelType: FuelType;
+  otherExpenses: number;
+  otherExpensesNote: string;
+  odometerKm: number;
+  notes: string;
+  status: 'pending' | 'confirmed' | 'rejected';
   createdAt: string;
 }
 

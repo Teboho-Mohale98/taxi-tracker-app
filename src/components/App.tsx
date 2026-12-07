@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { Screen } from '../types';
+import type { User } from 'firebase/auth';
+import type { Member, NotifyFn, Screen } from '../types';
 import { useAuth, ensureFleet } from '../auth/AuthContext';
 import { DataProvider, useData } from '../store/DataContext';
+import { subscribeMember } from '../store/accessStore';
+import { clearInvite, pendingInvite } from '../utils/invite';
 import { useNotification } from '../utils/useNotification';
 import { Dashboard } from './Dashboard';
 import { Fleet } from './Fleet';
@@ -11,6 +14,8 @@ import { Reports } from './Reports';
 import { Notification } from './Notification';
 import { BottomNav } from './BottomNav';
 import { Login } from './Login';
+import { DriverApp } from './DriverApp';
+import { JoinFleet } from './JoinFleet';
 import { Settings } from './Settings';
 import { Spinner } from './Modal';
 
@@ -22,11 +27,44 @@ export function App() {
   if (!user) return <Login />;
 
   return (
-    <DataProvider key={user.uid} fleetId={user.uid} notify={showNotification}>
-      <Shell />
+    <>
+      <SignedIn key={user.uid} user={user} notify={showNotification} />
       {notification && <Notification message={notification.message} type={notification.type} />}
-    </DataProvider>
+    </>
   );
+}
+
+/** Sends the account to the right place: a driver's screen, an invite, or the owner's app. */
+function SignedIn({ user, notify }: { user: User; notify: NotifyFn }) {
+  const { signOut } = useAuth();
+  const [member, setMember] = useState<Member | null | 'loading' | 'removed'>('loading');
+  const [invite, setInvite] = useState(pendingInvite);
+
+  useEffect(() => subscribeMember(
+    user.uid,
+    // A login that is removed while in use must not turn into an owner account.
+    m => setMember(prev => m ?? (prev === 'loading' || prev === null ? null : 'removed')),
+    err => { console.error(err); setMember(prev => (prev === 'loading' ? null : prev)); },
+  ), [user.uid]);
+
+  const joined = member !== null && typeof member === 'object' && member.inviteCode === invite;
+  useEffect(() => { if (joined) clearInvite(); }, [joined]);
+
+  if (member === 'loading') return <div className="full-center"><Spinner /></div>;
+  if (member === 'removed') {
+    return (
+      <div className="full-center">
+        <div className="card join-card">
+          <h2>Your login was removed</h2>
+          <p>Please ask the owner for a new invite link.</p>
+          <button className="btn btn-primary" onClick={() => signOut()}>Sign out</button>
+        </div>
+      </div>
+    );
+  }
+  if (invite && !joined) return <JoinFleet user={user} code={invite} onDismiss={() => { clearInvite(); setInvite(''); }} />;
+  if (member) return <DriverApp member={member} notify={notify} />;
+  return <DataProvider fleetId={user.uid} notify={notify}><Shell /></DataProvider>;
 }
 
 function Shell() {

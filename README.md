@@ -15,6 +15,9 @@ takings, running costs and maintenance in one place.
 - **Daily cash-in** — the hard cash each driver handed over, plus the petrol
   and other expenses paid from the fares that day. Total made is the two added
   together; targets and shortfalls are measured against the hard cash.
+- **Driver logins** — invite a driver with a one-time link. They send in their
+  own amounts, which only count once the owner confirms them. Per-driver
+  restrictions: today only, own taxi only, hide target and shortfall.
 - **Costs** — maintenance plus rank, association, insurance, tracking and
   finance payments, per taxi or for the whole fleet.
 - **Dashboard** — this week's cash-in, shortfall, costs and net profit, plus
@@ -49,4 +52,7 @@ npm run dev
    ```
 
 Data is stored under `fleets/{ownerUid}/` (`vehicles`, `drivers`,
-`daily_entries`, `maintenance`, `fees`).
+`daily_entries`, `maintenance`, `fees`, `driver_access`, `submissions`).
+Driver logins also use the top-level `invites` and `members` collections.
+
+Deploy the security rules before releasing a version that changes them.

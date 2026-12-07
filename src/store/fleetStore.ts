@@ -45,7 +45,7 @@ export type SaveResult = 'synced' | 'queued';
  * only settles once the server confirms. Offline, that can take hours, so we
  * report "queued" after a short wait instead of leaving the form spinning.
  */
-async function commit(write: Promise<void>): Promise<SaveResult> {
+export async function commit(write: Promise<void>): Promise<SaveResult> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const queued = new Promise<SaveResult>(resolve => { timer = setTimeout(() => resolve('queued'), 4000); });
   write.catch(err => console.error('Firestore write failed', err));

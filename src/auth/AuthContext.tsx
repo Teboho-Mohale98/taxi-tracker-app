@@ -18,7 +18,8 @@ interface AuthState {
   user: User | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (email: string, password: string, fleetName: string) => Promise<void>;
+  /** Without a fleet name the account is for a driver joining someone else's fleet. */
+  signUp: (email: string, password: string, fleetName?: string) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -61,15 +62,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await signInWithEmailAndPassword(auth, email.trim(), password);
     },
     async signUp(email, password, fleetName) {
-      pendingFleetName = fleetName;
+      pendingFleetName = fleetName ?? '';
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      if (!fleetName) return;
       await updateProfile(cred.user, { displayName: fleetName.trim() });
       await ensureFleet(cred.user, fleetName);
     },
     async signInWithGoogle() {
       pendingFleetName = '';
-      const cred = await signInWithPopup(auth, new GoogleAuthProvider());
-      await ensureFleet(cred.user);
+      // The app shell creates the fleet, once it knows this is not a driver's login.
+      await signInWithPopup(auth, new GoogleAuthProvider());
     },
     async resetPassword(email) {
       await sendPasswordResetEmail(auth, email.trim());

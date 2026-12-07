@@ -6,11 +6,12 @@ import { useData } from '../store/DataContext';
 import { buildReport, dailySeries, presetPeriod } from '../utils/report';
 import { complianceAlerts, expiryText, formatCurrency, isServiceDue, kmSinceService, parseDate, today } from '../utils';
 import { Stat } from './Reports';
+import { TaxiGraphs } from './TaxiGraphs';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip);
 
 export function Dashboard({ onNavigate }: { onNavigate: (s: Screen) => void }) {
-  const { fleet, vehicles, drivers, entries, maintenance, fees, serviceIntervalKm, update, save } = useData();
+  const { fleet, vehicles, drivers, entries, maintenance, fees, pending, serviceIntervalKm, update, save } = useData();
 
   const period = presetPeriod('this-week');
   const report = useMemo(
@@ -25,7 +26,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (s: Screen) => void }) {
   const serviceDue = activeVehicles.filter(v => isServiceDue(v, serviceIntervalKm));
   const compliance = complianceAlerts(activeVehicles);
   const todayStr = today();
-  const missingToday = activeDrivers.filter(d => d.vehicleId && !entries.some(e => e.driverId === d.id && e.date === todayStr));
+  const missingToday = activeDrivers.filter(d => d.vehicleId && ![...entries, ...pending].some(e => e.driverId === d.id && e.date === todayStr));
 
   const series = dailySeries(report.entries, period);
   const chartData = {
@@ -91,10 +92,16 @@ export function Dashboard({ onNavigate }: { onNavigate: (s: Screen) => void }) {
 
         <div className="card">
           <h3>Needs attention</h3>
-          {compliance.length === 0 && serviceDue.length === 0 && missingToday.length === 0 ? (
+          {compliance.length === 0 && serviceDue.length === 0 && missingToday.length === 0 && pending.length === 0 ? (
             <p className="muted">All good — nothing needs your attention right now. ✅</p>
           ) : (
             <ul className="alert-list">
+              {pending.length > 0 && (
+                <li className="alert alert-info">
+                  <span><strong>{pending.length}</strong> driver {pending.length === 1 ? 'amount is' : 'amounts are'} waiting for you to confirm</span>
+                  <button className="btn btn-small btn-primary" onClick={() => onNavigate('daily-entries')}>Review</button>
+                </li>
+              )}
               {compliance.map(a => (
                 <li key={`${a.vehicle.id}-${a.label}`} className={`alert alert-${a.status === 'expired' ? 'error' : 'warning'}`}>
                   <span><strong>{a.vehicle.registration}</strong> {a.label.toLowerCase()} {expiryText(a.days)}</span>
@@ -116,6 +123,8 @@ export function Dashboard({ onNavigate }: { onNavigate: (s: Screen) => void }) {
           )}
         </div>
       </div>
+
+      <TaxiGraphs />
 
       <div className="card">
         <h3>Taxis this week</h3>

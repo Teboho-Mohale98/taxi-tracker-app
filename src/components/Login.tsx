@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { errorMessage } from '../utils';
+import { pendingInvite } from '../utils/invite';
 
 type Mode = 'signin' | 'signup' | 'reset';
 
 export function Login() {
   const { signIn, signUp, signInWithGoogle, resetPassword } = useAuth();
+  const invited = !!pendingInvite();
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -23,7 +25,7 @@ export function Login() {
     setBusy(true);
     try {
       if (mode === 'signin') await signIn(email, password);
-      else if (mode === 'signup') await signUp(email, password, fleetName);
+      else if (mode === 'signup') await signUp(email, password, invited ? undefined : fleetName);
       else { await resetPassword(email); setInfo('Check your inbox for a link to reset your password.'); }
     } catch (err) {
       setError(errorMessage(err));
@@ -37,7 +39,8 @@ export function Login() {
     try { await signInWithGoogle(); } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
   };
 
-  const title = mode === 'signin' ? 'Sign in to your fleet' : mode === 'signup' ? 'Create your fleet account' : 'Reset your password';
+  const title = mode === 'signin' ? (invited ? 'Sign in to accept your invite' : 'Sign in to your fleet')
+    : mode === 'signup' ? (invited ? 'Create your driver login' : 'Create your fleet account') : 'Reset your password';
 
   return (
     <div className="auth-page">
@@ -55,8 +58,9 @@ export function Login() {
 
       <div className="auth-card card">
         <h2>{title}</h2>
+        {invited && mode === 'signin' && <div className="form-info">You've been invited to send in your daily amounts. Continue with Google, or create an account with your email.</div>}
         <form onSubmit={handleSubmit} noValidate>
-          {mode === 'signup' && (
+          {mode === 'signup' && !invited && (
             <div className="form-group">
               <label htmlFor="fleetName">Fleet or business name</label>
               <input id="fleetName" required value={fleetName} onChange={e => setFleetName(e.target.value)} placeholder="e.g. Mohale Transport" />
@@ -76,7 +80,7 @@ export function Login() {
           {error && <div className="form-error" role="alert">{error}</div>}
           {info && <div className="form-info" role="status">{info}</div>}
 
-          <button type="submit" className="btn btn-primary btn-block" disabled={busy || !email || (mode !== 'reset' && !password) || (mode === 'signup' && !fleetName.trim())}>
+          <button type="submit" className="btn btn-primary btn-block" disabled={busy || !email || (mode !== 'reset' && !password) || (mode === 'signup' && !invited && !fleetName.trim())}>
             {busy ? 'Please wait…' : mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Send reset link'}
           </button>
         </form>

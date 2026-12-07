@@ -122,13 +122,14 @@ export function buildReport(
   };
 }
 
-/** Cash in per day across the period, for charts. */
-export function dailySeries(entries: DailyEntry[], period: Period): { date: string; cashIn: number }[] {
-  const out: { date: string; cashIn: number }[] = [];
+/** Hard cash and day's expenses per day across the period, for charts. */
+export function dailySeries(entries: DailyEntry[], period: Period): { date: string; cashIn: number; expenses: number }[] {
+  const out: { date: string; cashIn: number; expenses: number }[] = [];
   const [fy, fm, fd] = period.from.split('-').map(Number);
   for (let d = new Date(fy, fm - 1, fd); toDateInput(d) <= period.to; d = addDays(d, 1)) {
     const key = toDateInput(d);
-    out.push({ date: key, cashIn: entries.filter(e => e.date === key).reduce((s, e) => s + e.cashBrought, 0) });
+    const day = entries.filter(e => e.date === key);
+    out.push({ date: key, cashIn: day.reduce((s, e) => s + e.cashBrought, 0), expenses: day.reduce((s, e) => s + dayExpenses(e), 0) });
   }
   return out;
 }

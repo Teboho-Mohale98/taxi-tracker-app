@@ -1,95 +1,91 @@
 import { useMemo, useState } from 'react';
-import type { FuelType } from '../types';
+import type { DailyEntry, Submission } from '../types';
 import { useData } from '../store/DataContext';
-import { FieldError } from './Modal';
-import { formatCurrency, formatDate, num, today } from '../utils';
-import { dayExpenses } from '../utils/report';
+import { deleteEntry, rejectSubmission, saveEntry } from '../store/accessStore';
+import { EntryAmounts, EntryForm, type EntryValues } from './EntryForm';
+import { Modal } from './Modal';
+import { formatCurrency, formatDate } from '../utils';
 
-const emptyForm = { driverId: '', vehicleId: '', date: today(), cashBrought: '', fuelCost: '', fuelType: 'diesel' as FuelType, otherExpenses: '', otherExpensesNote: '', odometerKm: '', notes: '' };
-type Form = typeof emptyForm;
+type Editing = { kind: 'entry'; item: DailyEntry } | { kind: 'submission'; item: Submission };
+
+function toValues(e: DailyEntry | Submission): EntryValues {
+  return {
+    driverId: e.driverId, vehicleId: e.vehicleId, date: e.date, cashBrought: e.cashBrought, fuelCost: e.fuelCost, fuelType: e.fuelType,
+    otherExpenses: e.otherExpenses ?? 0, otherExpensesNote: e.otherExpensesNote ?? '', odometerKm: e.odometerKm || 0, notes: e.notes ?? '',
+  };
+}
 
 export function DailyEntries() {
-  const { drivers, vehicles, entries, add, update, remove, save } = useData();
-  const [form, setForm] = useState<Form>(emptyForm);
-  const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({});
-  const [busy, setBusy] = useState(false);
+  const { fleetId, drivers, vehicles, entries, pending, add, update, save } = useData();
   const [filterDate, setFilterDate] = useState('');
+  const [editing, setEditing] = useState<Editing | null>(null);
+  // A new key clears the capture form after a save, keeping the date and fuel type.
+  const [fresh, setFresh] = useState<{ key: number; initial?: Partial<EntryValues> }>({ key: 0 });
 
   const activeDrivers = drivers.filter(d => d.isActive);
-  const activeVehicles = vehicles.filter(v => v.isActive);
-  const driver = drivers.find(d => d.id === form.driverId);
-  const vehicle = vehicles.find(v => v.id === form.vehicleId);
+  const driverName = (id: string) => drivers.find(d => d.id === id)?.name ?? 'Unknown driver';
+  const targetFor = (id: string) => drivers.find(d => d.id === id)?.dailyTarget || 0;
+  const findVehicle = (id: string) => vehicles.find(v => v.id === id);
+  const names = (v: EntryValues) => ({ driverName: driverName(v.driverId), vehicleReg: findVehicle(v.vehicleId)?.registration ?? '' });
 
-  const cash = num(form.cashBrought) || 0;
-  const fuel = num(form.fuelCost) || 0;
-  const other = num(form.otherExpenses) || 0;
-  const target = driver?.dailyTarget || 0;
-  const shortfall = Math.max(0, target - cash);
+  const okToDuplicate = (v: EntryValues, ignoreId?: string) =>
+    !entries.some(e => e.id !== ignoreId && e.driverId === v.driverId && e.date === v.date)
+    || confirm(`${driverName(v.driverId)} already has an entry for ${formatDate(v.date)}. Add another one?`);
 
-  const chooseDriver = (driverId: string) => {
-    const d = drivers.find(x => x.id === driverId);
-    setForm({ ...form, driverId, vehicleId: d?.vehicleId || form.vehicleId });
+  const message = (verb: string, v: EntryValues, target: number) => {
+    const short = Math.max(0, target - v.cashBrought);
+    return short > 0 ? `${verb} — ${driverName(v.driverId)} is ${formatCurrency(short)} short` : verb;
   };
 
-  const validate = (): boolean => {
-    const e: typeof errors = {};
-    if (!driver) e.driverId = 'Choose a driver.';
-    if (!vehicle) e.vehicleId = 'Choose the taxi that was driven.';
-    if (!form.date) e.date = 'Choose a date.';
-    else if (form.date > today()) e.date = 'The date cannot be in the future.';
-    const c = num(form.cashBrought);
-    if (!Number.isFinite(c) || c < 0) e.cashBrought = 'Enter the hard cash brought in (0 if nothing).';
-    const f = form.fuelCost === '' ? 0 : num(form.fuelCost);
-    if (!Number.isFinite(f) || f < 0) e.fuelCost = 'Fuel cost must be zero or more.';
-    const x = form.otherExpenses === '' ? 0 : num(form.otherExpenses);
-    if (!Number.isFinite(x) || x < 0) e.otherExpenses = 'Other expenses must be zero or more.';
-    if (form.odometerKm !== '') {
-      const o = num(form.odometerKm);
-      if (!Number.isFinite(o) || o < 0) e.odometerKm = 'Enter a valid odometer reading.';
-      else if (vehicle && o < vehicle.lastServiceKm) e.odometerKm = `Lower than the last service reading (${vehicle.lastServiceKm.toLocaleString()} km).`;
-    }
-    setErrors(e);
-    return Object.keys(e).length === 0;
-  };
-
-  const handleSubmit = async (ev: React.FormEvent) => {
-    ev.preventDefault();
-    if (!validate() || !driver || !vehicle) return;
-    const duplicate = entries.some(e => e.driverId === driver.id && e.date === form.date);
-    if (duplicate && !confirm(`${driver.name} already has an entry for ${formatDate(form.date)}. Add another one?`)) return;
-
-    const odometerKm = form.odometerKm === '' ? 0 : num(form.odometerKm);
-    setBusy(true);
+  const create = async (v: EntryValues) => {
+    if (!okToDuplicate(v)) return;
+    const target = targetFor(v.driverId);
+    const vehicle = findVehicle(v.vehicleId);
     const ok = await save(async () => {
-      const result = await add('daily_entries', {
-        driverId: driver.id,
-        driverName: driver.name,
-        vehicleId: vehicle.id,
-        vehicleReg: vehicle.registration,
-        date: form.date,
-        target,
-        cashBrought: num(form.cashBrought),
-        fuelCost: form.fuelCost === '' ? 0 : num(form.fuelCost),
-        fuelType: form.fuelType,
-        otherExpenses: form.otherExpenses === '' ? 0 : num(form.otherExpenses),
-        otherExpensesNote: form.otherExpensesNote.trim(),
-        odometerKm,
-        notes: form.notes.trim(),
-        createdAt: new Date().toISOString(),
-      });
-      if (odometerKm > vehicle.odometerKm) await update('vehicles', vehicle.id, { odometerKm });
+      const result = await add('daily_entries', { ...v, ...names(v), target, createdAt: new Date().toISOString() });
+      if (vehicle && v.odometerKm > vehicle.odometerKm) await update('vehicles', vehicle.id, { odometerKm: v.odometerKm });
       return result;
-    }, shortfall > 0 ? `Entry saved — ${driver.name} is ${formatCurrency(shortfall)} short` : 'Entry saved');
-    setBusy(false);
-    if (ok) {
-      setForm({ ...emptyForm, date: form.date, fuelType: form.fuelType });
-      setErrors({});
-    }
+    }, message('Entry saved', v, target));
+    if (ok) setFresh(f => ({ key: f.key + 1, initial: { date: v.date, fuelType: v.fuelType } }));
   };
 
-  const handleDelete = (id: string) => {
+  const odometerAfterEdit = (old: DailyEntry, v: EntryValues) => {
+    const vehicle = findVehicle(v.vehicleId);
+    if (!vehicle || !v.odometerKm || v.odometerKm === old.odometerKm) return undefined;
+    if (v.odometerKm > vehicle.odometerKm) return { vehicleId: vehicle.id, km: v.odometerKm };
+    // The taxi's reading came from this entry and was too high, so bring it back down.
+    if (v.vehicleId === old.vehicleId && vehicle.odometerKm === old.odometerKm) {
+      const others = entries.filter(e => e.id !== old.id && e.vehicleId === vehicle.id).map(e => e.odometerKm || 0);
+      return { vehicleId: vehicle.id, km: Math.max(v.odometerKm, vehicle.lastServiceKm, ...others) };
+    }
+    return undefined;
+  };
+
+  const saveEdit = async (old: DailyEntry, v: EntryValues) => {
+    if ((v.driverId !== old.driverId || v.date !== old.date) && !okToDuplicate(v, old.id)) return;
+    // Keep the target from the day itself unless the entry moves to another driver.
+    const target = v.driverId === old.driverId ? old.target || 0 : targetFor(v.driverId);
+    const entry: DailyEntry = { ...old, ...v, ...names(v), target };
+    if (await save(() => saveEntry(fleetId, entry, odometerAfterEdit(old, v)), message('Entry updated', v, target))) setEditing(null);
+  };
+
+  const confirmCash = async (s: Submission, v: EntryValues) => {
+    if (!okToDuplicate(v)) return;
+    const target = targetFor(v.driverId);
+    const vehicle = findVehicle(v.vehicleId);
+    const entry: DailyEntry = { ...v, ...names(v), id: s.id, target, createdAt: s.createdAt, fromDriver: true };
+    const odometer = vehicle && v.odometerKm > vehicle.odometerKm ? { vehicleId: vehicle.id, km: v.odometerKm } : undefined;
+    if (await save(() => saveEntry(fleetId, entry, odometer), message('Cash confirmed', v, target))) setEditing(null);
+  };
+
+  const reject = (s: Submission) => {
+    if (!confirm(`Reject ${driverName(s.driverId)}'s amount for ${formatDate(s.date)}? It won't be counted, and the driver will see that it was rejected.`)) return;
+    save(() => rejectSubmission(fleetId, s.id), 'Amount rejected');
+  };
+
+  const handleDelete = (e: DailyEntry) => {
     if (!confirm('Delete this entry? This cannot be undone.')) return;
-    save(() => remove('daily_entries', id), 'Entry deleted');
+    save(() => deleteEntry(fleetId, e), 'Entry deleted');
   };
 
   const shown = useMemo(
@@ -97,11 +93,30 @@ export function DailyEntries() {
     [entries, filterDate],
   );
 
-  const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setForm({ ...form, [k]: e.target.value });
-
   return (
     <>
       <div className="screen-header"><h2>Daily Cash-In</h2></div>
+
+      {pending.length > 0 && (
+        <div className="card">
+          <h3>Waiting for you to confirm ({pending.length})</h3>
+          <p className="muted small">Sent in by your drivers. Count the cash, then confirm. Nothing here is in your reports yet.</p>
+          {pending.map(s => (
+            <div key={s.id} className="entry-item pending-item">
+              <div className="entry-info">
+                <h4>{driverName(s.driverId)} <span className="muted">· {s.vehicleReg} · {formatDate(s.date)}</span></h4>
+                <EntryAmounts e={s} />
+                {s.notes && <div className="entry-details muted">“{s.notes}”</div>}
+              </div>
+              <div className="item-actions">
+                <button className="btn btn-small btn-primary" onClick={() => confirmCash(s, toValues(s))}>Confirm</button>
+                <button className="btn btn-small btn-secondary" onClick={() => setEditing({ kind: 'submission', item: s })}>Change</button>
+                <button className="btn btn-small btn-ghost" onClick={() => reject(s)}>Reject</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="two-col">
         <div className="card form-card">
@@ -109,81 +124,15 @@ export function DailyEntries() {
           {activeDrivers.length === 0 ? (
             <div className="empty-state"><p>Add a driver under <strong>Fleet</strong> before capturing entries.</p></div>
           ) : (
-            <form onSubmit={handleSubmit} noValidate>
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Driver *</label>
-                  <select value={form.driverId} onChange={e => chooseDriver(e.target.value)}>
-                    <option value="">Select driver</option>
-                    {activeDrivers.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                  </select>
-                  <FieldError message={errors.driverId} />
-                </div>
-                <div className="form-group">
-                  <label>Taxi *</label>
-                  <select value={form.vehicleId} onChange={set('vehicleId')}>
-                    <option value="">Select taxi</option>
-                    {activeVehicles.map(v => <option key={v.id} value={v.id}>{v.registration}</option>)}
-                  </select>
-                  <FieldError message={errors.vehicleId} />
-                </div>
-              </div>
-              <div className="form-group">
-                <label>Date *</label>
-                <input type="date" max={today()} value={form.date} onChange={set('date')} />
-                <FieldError message={errors.date} />
-              </div>
-              <div className="form-group">
-                <label htmlFor="cashBrought">Hard cash brought in (R) *</label>
-                <input id="cashBrought" type="number" inputMode="decimal" min="0" step="0.01" value={form.cashBrought} onChange={set('cashBrought')} />
-                <div className="muted small">The physical cash handed to you, after the day's expenses were paid.</div>
-                <FieldError message={errors.cashBrought} />
-              </div>
-              <div className="form-row">
-                <div className="form-group">
-                  <label htmlFor="fuelCost">Petrol / diesel used (R)</label>
-                  <input id="fuelCost" type="number" inputMode="decimal" min="0" step="0.01" value={form.fuelCost} onChange={set('fuelCost')} />
-                  <FieldError message={errors.fuelCost} />
-                </div>
-                <div className="form-group">
-                  <label htmlFor="fuelType">Fuel type</label>
-                  <select id="fuelType" value={form.fuelType} onChange={set('fuelType')}>
-                    <option value="diesel">Diesel</option>
-                    <option value="petrol">Petrol</option>
-                  </select>
-                </div>
-              </div>
-              <div className="form-row">
-                <div className="form-group">
-                  <label htmlFor="otherExpenses">Other expenses used (R)</label>
-                  <input id="otherExpenses" type="number" inputMode="decimal" min="0" step="0.01" value={form.otherExpenses} onChange={set('otherExpenses')} />
-                  <div className="muted small">Paid from the day's fares. Don't add these under Costs as well.</div>
-                  <FieldError message={errors.otherExpenses} />
-                </div>
-                <div className="form-group">
-                  <label htmlFor="otherExpensesNote">What were they for?</label>
-                  <input id="otherExpensesNote" value={form.otherExpensesNote} onChange={set('otherExpensesNote')} placeholder="e.g. Car wash, rank fee" />
-                </div>
-              </div>
-              <div className="form-group">
-                <label htmlFor="odometerKm">Odometer at end of day (km)</label>
-                <input id="odometerKm" type="number" inputMode="numeric" min="0" value={form.odometerKm} onChange={set('odometerKm')} placeholder={vehicle ? `Last: ${vehicle.odometerKm.toLocaleString()}` : ''} />
-                <FieldError message={errors.odometerKm} />
-              </div>
-              <div className="form-group">
-                <label>Notes</label>
-                <textarea rows={2} value={form.notes} onChange={set('notes')} placeholder="e.g. Short because of a flat tyre" />
-              </div>
-
-              <div className="entry-preview">
-                <div><span>Target</span><strong>{target ? formatCurrency(target) : '—'}</strong></div>
-                <div><span>Shortfall</span><strong className={shortfall > 0 ? 'text-error' : 'text-success'}>{target ? formatCurrency(shortfall) : '—'}</strong></div>
-                <div><span>Day's expenses</span><strong>{formatCurrency(fuel + other)}</strong></div>
-                <div><span>Total made</span><strong className="text-success">{formatCurrency(cash + fuel + other)}</strong></div>
-              </div>
-
-              <button type="submit" className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Saving…' : 'Save entry'}</button>
-            </form>
+            <EntryForm
+              key={fresh.key}
+              initial={fresh.initial}
+              drivers={activeDrivers}
+              vehicles={vehicles.filter(v => v.isActive)}
+              targetFor={targetFor}
+              submitLabel="Save entry"
+              onSubmit={create}
+            />
           )}
         </div>
 
@@ -204,13 +153,7 @@ export function DailyEntries() {
                 <div key={e.id} className="entry-item">
                   <div className="entry-info">
                     <h4>{e.driverName} <span className="muted">· {e.vehicleReg} · {formatDate(e.date)}</span></h4>
-                    <div className="entry-details">
-                      Hard cash <strong>{formatCurrency(e.cashBrought)}</strong>
-                      {' · '}Fuel {formatCurrency(e.fuelCost)} ({e.fuelType})
-                      {e.otherExpenses ? ` · Other ${formatCurrency(e.otherExpenses)}${e.otherExpensesNote ? ` (${e.otherExpensesNote})` : ''}` : ''}
-                      {' · '}Total made {formatCurrency(e.cashBrought + dayExpenses(e))}
-                      {e.odometerKm ? ` · ${e.odometerKm.toLocaleString()} km` : ''}
-                    </div>
+                    <EntryAmounts e={e} />
                     {e.target > 0 && (
                       <div className={`entry-details ${short > 0 ? 'text-error' : 'text-success'}`}>
                         {short > 0 ? `Short ${formatCurrency(short)} of ${formatCurrency(e.target)} target` : `Target of ${formatCurrency(e.target)} met`}
@@ -218,13 +161,31 @@ export function DailyEntries() {
                     )}
                     {e.notes && <div className="entry-details muted">“{e.notes}”</div>}
                   </div>
-                  <button className="icon-btn" onClick={() => handleDelete(e.id)} title="Delete entry" aria-label="Delete entry">🗑️</button>
+                  <button className="btn btn-small btn-secondary" onClick={() => setEditing({ kind: 'entry', item: e })}>Edit</button>
+                  <button className="icon-btn" onClick={() => handleDelete(e)} title="Delete entry" aria-label="Delete entry">🗑️</button>
                 </div>
               );
             })
           )}
         </div>
       </div>
+
+      {editing && (
+        <Modal title={editing.kind === 'entry' ? 'Edit entry' : 'Change and confirm'} onClose={() => setEditing(null)}>
+          <EntryForm
+            key={editing.item.id}
+            initial={toValues(editing.item)}
+            // Include a removed driver or taxi if the entry belongs to one. An
+            // amount a driver sent in stays with that driver.
+            drivers={drivers.filter(d => d.id === editing.item.driverId || (d.isActive && editing.kind === 'entry' && !editing.item.fromDriver))}
+            vehicles={vehicles.filter(v => v.isActive || v.id === editing.item.vehicleId)}
+            targetFor={id => (editing.kind === 'entry' && id === editing.item.driverId ? editing.item.target || 0 : targetFor(id))}
+            submitLabel={editing.kind === 'entry' ? 'Save changes' : 'Confirm cash'}
+            onSubmit={v => (editing.kind === 'entry' ? saveEdit(editing.item, v) : confirmCash(editing.item, v))}
+            onCancel={() => setEditing(null)}
+          />
+        </Modal>
+      )}
     </>
   );
 }

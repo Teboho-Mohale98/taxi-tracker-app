@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Driver, Vehicle } from '../types';
 import { useData } from '../store/DataContext';
 import { Modal, FieldError } from './Modal';
+import { DriverAccessModal } from './DriverAccessModal';
 import {
   COMPLIANCE_FIELDS,
   daysUntil,
@@ -226,7 +227,9 @@ const emptyDriverForm = { name: '', phone: '', vehicleId: '', dailyTarget: '' };
 type DriverForm = typeof emptyDriverForm;
 
 function Drivers({ showArchived }: { showArchived: boolean }) {
-  const { drivers, vehicles, entries, add, update, save } = useData();
+  const { drivers, vehicles, entries, members, add, update, save } = useData();
+  const [accessFor, setAccessFor] = useState('');
+  const accessDriver = drivers.find(d => d.id === accessFor);
   const [editing, setEditing] = useState<Driver | 'new' | null>(null);
   const [form, setForm] = useState<DriverForm>(emptyDriverForm);
   const [errors, setErrors] = useState<Partial<Record<keyof DriverForm, string>>>({});
@@ -301,11 +304,13 @@ function Drivers({ showArchived }: { showArchived: boolean }) {
                 </div>
                 <div className="item-line">Taxi: <strong>{vehicleReg(d.vehicleId) ?? 'Not assigned'}</strong></div>
                 <div className="item-line">Daily target: <strong>{d.dailyTarget ? formatCurrency(d.dailyTarget) : 'Not set'}</strong></div>
+                <div className="item-line">App login: <strong>{members.some(m => m.driverId === d.id) ? 'Active' : d.inviteCode ? 'Invited' : 'None'}</strong></div>
                 <div className={`item-line ${shortfall > 0 ? 'text-error' : ''}`}>All-time shortfall: <strong>{formatCurrency(shortfall)}</strong></div>
                 <div className="item-actions">
                   {d.isActive ? (
                     <>
                       <button className="btn btn-small btn-secondary" onClick={() => open(d)}>Edit</button>
+                      <button className="btn btn-small btn-secondary" onClick={() => setAccessFor(d.id)}>App access</button>
                       <button className="btn btn-small btn-ghost" onClick={() => setActive(d, false)}>Remove</button>
                     </>
                   ) : (
@@ -317,6 +322,8 @@ function Drivers({ showArchived }: { showArchived: boolean }) {
           })}
         </div>
       )}
+
+      {accessDriver && <DriverAccessModal driver={accessDriver} onClose={() => setAccessFor('')} />}
 
       {editing && (
         <Modal title={editing === 'new' ? 'Add Driver' : `Edit ${editing.name}`} onClose={() => setEditing(null)}>

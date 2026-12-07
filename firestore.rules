@@ -1,12 +1,75 @@
 rules_version = '2';
 
-// Each customer (fleet owner) can only read and write their own fleet.
-// A fleet's id is the owner's Firebase Auth uid: fleets/{uid}/...
+// Owners: a fleet's id is the owner's Firebase Auth uid, and only that account
+// can read or write fleets/{uid}/...
+//
+// Drivers: members/{uid} links a driver's account to one driver in one fleet.
+// It can only be created by using up an invite the owner made. A driver can
+// read their own access settings and submissions, and send amounts in as
+// "pending". They can never read the owner's books (daily_entries, costs...).
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function signedIn() {
+      return request.auth != null;
+    }
+
     function isOwner(fleetId) {
-      return request.auth != null && request.auth.uid == fleetId;
+      return signedIn() && request.auth.uid == fleetId;
+    }
+
+    function memberPath() {
+      return /databases/$(database)/documents/members/$(request.auth.uid);
+    }
+
+    // True when the signed-in account is the login for this driver.
+    function isDriver(fleetId, driverId) {
+      return signedIn()
+        && exists(memberPath())
+        && get(memberPath()).data.fleetId == fleetId
+        && get(memberPath()).data.driverId == driverId;
+    }
+
+    function access(fleetId, driverId) {
+      return get(/databases/$(database)/documents/fleets/$(fleetId)/driver_access/$(driverId)).data;
+    }
+
+    // Midnight today in South Africa (UTC+2, no daylight saving).
+    function todaySA() {
+      return (request.time + duration.value(2, 'h')).date();
+    }
+
+    function validDate(value, todayOnly) {
+      let day = timestamp.date(int(value[0:4]), int(value[5:7]), int(value[8:10]));
+      return value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && day <= todaySA()
+        // One day of grace, so an entry captured offline in the evening is not
+        // lost when it syncs after midnight. The app itself only offers today.
+        && (!todayOnly || day >= todaySA() - duration.value(1, 'd'));
+    }
+
+    function validAmount(value) {
+      return value is number && value >= 0 && value < 1000000;
+    }
+
+    function validSubmission(fleetId) {
+      let d = request.resource.data;
+      let a = access(fleetId, d.driverId);
+      return d.keys().hasOnly(['driverId', 'vehicleId', 'vehicleReg', 'date', 'cashBrought', 'fuelCost', 'fuelType',
+                               'otherExpenses', 'otherExpensesNote', 'odometerKm', 'notes', 'status', 'createdAt'])
+        && d.status == 'pending'
+        && a.isActive == true
+        && d.vehicleId in a.vehicles
+        && d.vehicleReg == a.vehicles[d.vehicleId]
+        && validDate(d.date, a.todayOnly)
+        && validAmount(d.cashBrought)
+        && validAmount(d.fuelCost)
+        && validAmount(d.otherExpenses)
+        && d.odometerKm is number && d.odometerKm >= 0 && d.odometerKm < 10000000
+        && d.fuelType in ['petrol', 'diesel']
+        && d.otherExpensesNote is string && d.otherExpensesNote.size() <= 200
+        && d.notes is string && d.notes.size() <= 1000
+        && d.createdAt is string && d.createdAt.size() <= 40;
     }
 
     match /fleets/{fleetId} {
@@ -17,8 +80,55 @@ service cloud.firestore {
 
       match /{collection}/{docId} {
         allow read, write: if isOwner(fleetId)
-          && collection in ['vehicles', 'drivers', 'daily_entries', 'maintenance', 'fees'];
+          && collection in ['vehicles', 'drivers', 'daily_entries', 'maintenance', 'fees', 'driver_access', 'submissions'];
       }
+
+      match /driver_access/{driverId} {
+        allow get: if isDriver(fleetId, driverId);
+      }
+
+      match /submissions/{id} {
+        allow read: if isDriver(fleetId, resource.data.driverId)
+          && access(fleetId, resource.data.driverId).isActive == true;
+        allow create: if isDriver(fleetId, request.resource.data.driverId) && validSubmission(fleetId);
+        // Drivers can correct an amount until the owner has dealt with it.
+        allow update: if isDriver(fleetId, resource.data.driverId)
+          && request.resource.data.driverId == resource.data.driverId
+          && resource.data.status == 'pending'
+          && validSubmission(fleetId);
+      }
+    }
+
+    // One-time invites. The document id is a long random code, so knowing it is
+    // what lets a driver in; invites cannot be listed.
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.fleetId == request.auth.uid
+        && request.resource.data.expiresAt is timestamp;
+      allow delete: if signedIn()
+        && (resource == null
+            || resource.data.fleetId == request.auth.uid
+            || getAfter(memberPath()).data.inviteCode == code);
+    }
+
+    match /members/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || resource.data.fleetId == request.auth.uid);
+      allow list: if signedIn() && resource.data.fleetId == request.auth.uid;
+      // Joining must use up a valid invite in the same write.
+      allow create, update: if signedIn() && request.auth.uid == uid && usesInvite(request.resource.data);
+      allow delete: if signedIn() && resource.data.fleetId == request.auth.uid;
+    }
+
+    function usesInvite(m) {
+      let path = /databases/$(database)/documents/invites/$(m.inviteCode);
+      let invite = get(path).data;
+      return m.keys().hasOnly(['fleetId', 'driverId', 'email', 'inviteCode', 'joinedAt'])
+        && invite.fleetId == m.fleetId
+        && invite.driverId == m.driverId
+        && invite.expiresAt > request.time
+        && m.email == request.auth.token.get('email', '')
+        && !existsAfter(path);
     }
 
     // Everything else, including the old shared top-level collections

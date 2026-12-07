@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { DailyEntry, Driver, Fee, Fleet, MaintenanceRecord, NotifyFn, Vehicle } from '../types';
+import type { DailyEntry, Driver, DriverAccess, Fee, Fleet, MaintenanceRecord, Member, NotifyFn, Submission, Vehicle } from '../types';
 import {
   subscribe,
   subscribeFleet,
@@ -11,6 +11,7 @@ import {
   type CollectionTypes,
   type SaveResult,
 } from './fleetStore';
+import { buildAccess, sameAccess, subscribeOwnerAccess, writeAccess } from './accessStore';
 import { errorMessage } from '../utils';
 
 interface DataState {
@@ -21,6 +22,9 @@ interface DataState {
   entries: DailyEntry[];
   maintenance: MaintenanceRecord[];
   fees: Fee[];
+  members: Member[]; // drivers' logins
+  pending: Submission[]; // amounts drivers sent in that the owner has not confirmed
+  accessError: string; // kept apart, so a problem with driver logins never blocks the owner's app
   loading: boolean;
   error: string;
   serviceIntervalKm: number;
@@ -59,6 +63,28 @@ export function DataProvider({ fleetId, notify, children }: { fleetId: string; n
     return () => unsubs.forEach(u => u());
   }, [fleetId]);
 
+  const [access, setAccess] = useState<DriverAccess[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [pending, setPending] = useState<Submission[]>([]);
+  const [accessError, setAccessError] = useState('');
+  useEffect(
+    () => subscribeOwnerAccess(fleetId, { access: setAccess, members: setMembers, pending: setPending }, err => { console.error(err); setAccessError(errorMessage(err)); }),
+    [fleetId],
+  );
+
+  const loading = loaded.size < COLLECTIONS.length + 1 && !error;
+
+  // Keep what each driver's login may see and do in step with the fleet.
+  useEffect(() => {
+    if (loading || error || !fleet) return;
+    for (const current of access) {
+      const driver = data.drivers.find(d => d.id === current.id);
+      if (!driver) continue;
+      const wanted = buildAccess(driver, data.vehicles, fleet.name);
+      if (!sameAccess(current, wanted)) writeAccess(fleetId, driver.id, wanted).catch(err => { console.error(err); setAccessError(errorMessage(err)); });
+    }
+  }, [fleetId, loading, error, fleet, access, data.drivers, data.vehicles]);
+
   const save = useCallback(async (action: () => Promise<SaveResult>, successMessage: string) => {
     try {
       const result = await action();
@@ -78,7 +104,10 @@ export function DataProvider({ fleetId, notify, children }: { fleetId: string; n
     entries: data.daily_entries,
     maintenance: data.maintenance,
     fees: data.fees,
-    loading: loaded.size < COLLECTIONS.length + 1 && !error,
+    members,
+    pending,
+    accessError,
+    loading,
     error,
     serviceIntervalKm: fleet?.serviceIntervalKm || 10000,
     notify,
@@ -87,7 +116,7 @@ export function DataProvider({ fleetId, notify, children }: { fleetId: string; n
     update: (name, id, item) => updateItem(fleetId, name, id, item),
     remove: (name, id) => deleteItem(fleetId, name, id),
     updateFleetSettings: item => updateFleet(fleetId, item),
-  }), [fleetId, fleet, data, loaded, error, notify, save]);
+  }), [fleetId, fleet, data, members, pending, accessError, loading, error, notify, save]);
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }

@@ -176,3 +176,31 @@ a { color: var(--info-color); }
   .summary-cards { grid-template-columns: repeat(3, 1fr); }
   .data-table td, .data-table th { padding: 6px; }
 }
+
+/* Driver logins */
+.driver-app { min-height: 100vh; background: var(--bg-color); }
+.driver-main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
+.join-card { width: min(420px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 12px; }
+.restriction { display: flex; gap: 12px; align-items: flex-start; padding: 8px 0; cursor: pointer; }
+.restriction input { width: 20px; height: 20px; flex-shrink: 0; }
+.restriction .field-hint { display: block; margin-top: 2px; }
+.invite-box { margin-top: 12px; padding: 12px; background: var(--bg-color); border-radius: 10px; }
+.invite-box input { width: 100%; padding: 10px; border: 1px solid var(--border-color); border-radius: 8px; }
+.invite-box a.btn { text-decoration: none; }
+.entry-form label input, .entry-form label select, .entry-form label textarea { margin-top: 8px; font-weight: 400; }
+.pending-item { flex-wrap: wrap; }
+.pending-item .entry-info { flex: 1 1 260px; }
+.pending-item .item-actions { margin-top: 0; padding-top: 0; }
+
+/* Graphs by taxi */
+.taxi-graphs { margin-bottom: 20px; }
+.graph-filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-start; margin-bottom: 4px; }
+.graph-filters select { padding: 7px 12px; border: 1px solid var(--border-color); border-radius: 8px; background: #fff; }
+.graph-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; margin-bottom: 12px; }
+.graph-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 4px; }
+.graph-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 0 16px; }
+.graph-box { position: relative; height: 200px; }
+.graph-empty { display: flex; align-items: center; justify-content: center; }
+.graph-totals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; font-size: 14px; }
+.graph-totals span { display: block; font-size: 12px; color: var(--text-secondary); }
+.modal-body { padding: 20px; }

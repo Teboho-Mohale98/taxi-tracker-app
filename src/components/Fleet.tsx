@@ -3,6 +3,8 @@ import type { Driver, Vehicle } from '../types';
 import { useData } from '../store/DataContext';
 import { Modal, FieldError } from './Modal';
 import { DriverAccessModal } from './DriverAccessModal';
+import { DiscScanner } from './DiscScanner';
+import { sameRegistration, type LicenceDisc } from '../utils/licenceDisc';
 import {
   COMPLIANCE_FIELDS,
   daysUntil,
@@ -52,25 +54,56 @@ function Vehicles({ showArchived }: { showArchived: boolean }) {
   const [form, setForm] = useState<VehicleForm>(emptyVehicleForm);
   const [errors, setErrors] = useState<Partial<Record<keyof VehicleForm, string>>>({});
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [scanNote, setScanNote] = useState<{ text: string; isError?: boolean } | null>(null);
 
   const list = vehicles.filter(v => v.isActive !== showArchived);
+
+  const toForm = (v: Vehicle | 'new'): VehicleForm => (v === 'new' ? emptyVehicleForm : {
+    registration: v.registration, description: v.description, route: v.route,
+    odometerKm: String(v.odometerKm), lastServiceKm: String(v.lastServiceKm),
+    licenceDiscExpiry: v.licenceDiscExpiry, roadworthyExpiry: v.roadworthyExpiry,
+    insuranceExpiry: v.insuranceExpiry, operatingPermitExpiry: v.operatingPermitExpiry,
+  });
 
   const open = (v: Vehicle | 'new') => {
     setEditing(v);
     setErrors({});
-    setForm(v === 'new' ? emptyVehicleForm : {
-      registration: v.registration, description: v.description, route: v.route,
-      odometerKm: String(v.odometerKm), lastServiceKm: String(v.lastServiceKm),
-      licenceDiscExpiry: v.licenceDiscExpiry, roadworthyExpiry: v.roadworthyExpiry,
-      insuranceExpiry: v.insuranceExpiry, operatingPermitExpiry: v.operatingPermitExpiry,
+    setScanNote(null);
+    setForm(toForm(v));
+  };
+
+  /** Fills in the form from a disc. Nothing is saved until the owner taps Save. */
+  const handleScan = (disc: LicenceDisc) => {
+    setScanning(false);
+    // From the list, the disc decides which taxi to open. From an open form, it fills in that form.
+    const target = editing ?? vehicles.find(v => sameRegistration(v.registration, disc.registration)) ?? 'new';
+    const current = editing ? form : toForm(target);
+    if (target !== 'new' && current.registration.trim() && !sameRegistration(current.registration, disc.registration)) {
+      setScanNote({ text: `That disc is for ${disc.registration}, not ${current.registration}. Nothing was changed.`, isError: true });
+      return;
+    }
+    const before = current.licenceDiscExpiry;
+    setEditing(target);
+    setErrors({});
+    setForm({
+      ...current,
+      registration: sameRegistration(current.registration, disc.registration) ? current.registration : disc.registration,
+      description: current.description.trim() ? current.description : disc.description,
+      licenceDiscExpiry: disc.expiry,
     });
+    const notes = [`Disc for ${disc.registration} ${daysUntil(disc.expiry) < 0 ? 'expired' : 'expires'} on ${formatDate(disc.expiry)}.`];
+    if (before > disc.expiry) notes.push(`This is earlier than the date you had, ${formatDate(before)}, so check that it is the newest disc.`);
+    if (target !== 'new' && !target.isActive) notes.push('This taxi is in your removed list. Restore it there to use it again.');
+    notes.push('Check the details, then tap Save.');
+    setScanNote({ text: notes.join(' ') });
   };
 
   const validate = (): boolean => {
     const e: typeof errors = {};
     const reg = form.registration.trim().toUpperCase();
     if (!reg) e.registration = 'Registration is required.';
-    else if (vehicles.some(v => v.registration.toUpperCase() === reg && (editing === 'new' || v.id !== editing?.id))) {
+    else if (vehicles.some(v => (v.registration.toUpperCase() === reg || sameRegistration(v.registration, reg)) && (editing === 'new' || v.id !== editing?.id))) {
       e.registration = 'A taxi with this registration already exists.';
     }
     const odo = num(form.odometerKm);
@@ -116,7 +149,12 @@ function Vehicles({ showArchived }: { showArchived: boolean }) {
 
   return (
     <>
-      {!showArchived && <button className="btn btn-primary add-btn" onClick={() => open('new')}>+ Add Taxi</button>}
+      {!showArchived && (
+        <div className="add-row">
+          <button className="btn btn-primary add-btn" onClick={() => open('new')}>+ Add Taxi</button>
+          <button className="btn btn-secondary add-btn" onClick={() => setScanning(true)}>📷 Scan disc</button>
+        </div>
+      )}
 
       {list.length === 0 ? (
         <div className="card empty-state">
@@ -171,9 +209,13 @@ function Vehicles({ showArchived }: { showArchived: boolean }) {
         </div>
       )}
 
-      {editing && (
+      {scanning && <DiscScanner onScan={handleScan} onClose={() => setScanning(false)} />}
+
+      {editing && !scanning && (
         <Modal title={editing === 'new' ? 'Add Taxi' : `Edit ${editing.registration}`} onClose={() => setEditing(null)}>
           <form onSubmit={handleSubmit} noValidate>
+            {scanNote && <div className={scanNote.isError ? 'form-error' : 'form-info'} role="status">{scanNote.text}</div>}
+            <button type="button" className="btn btn-secondary btn-block add-btn" onClick={() => { setScanNote(null); setScanning(true); }}>📷 Scan licence disc</button>
             <div className="form-group">
               <label>Registration number *</label>
               <input value={form.registration} onChange={set('registration')} placeholder="e.g. GP 123-456" />

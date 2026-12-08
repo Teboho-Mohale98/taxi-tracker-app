@@ -11,6 +11,8 @@ takings, running costs and maintenance in one place.
   data is private to its owner, enforced by Firestore security rules.
 - **Taxis** — registration, route, odometer, service counter, and expiry
   dates for the licence disc, roadworthy, insurance and operating permit.
+  Scan a licence disc with the camera or from a photo to fill in the
+  registration, make and model, and disc expiry.
 - **Drivers** — phone, assigned taxi and a daily cash-in target.
 - **Daily cash-in** — the hard cash each driver handed over, plus the petrol
   and other expenses paid from the fares that day. Total made is the two added
